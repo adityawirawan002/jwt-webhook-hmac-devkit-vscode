@@ -1,7 +1,13 @@
 "use strict";
 
 const crypto = require("node:crypto");
-const { LINKS, WEBHOOK_PROVIDERS, signJwtHs, base64UrlEncode } = require("./core");
+const {
+  LINKS,
+  WATCH_CLOUD_PRO_URL,
+  WEBHOOK_PROVIDERS,
+  signJwtHs,
+  base64UrlEncode
+} = require("./core");
 
 function createNonce() {
   return crypto.randomBytes(16).toString("base64");
@@ -138,6 +144,27 @@ function renderWebviewHtml(webview) {
       color: var(--vscode-foreground);
       border-color: var(--accent);
     }
+    .tab-btn-wide {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .tab-pill {
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: rgba(128, 128, 128, 0.08);
+    }
+    .tab-btn.active .tab-pill {
+      border-color: rgba(16, 185, 129, 0.45);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
     .panel { display: none; }
     .panel.active { display: block; }
     .card {
@@ -165,6 +192,7 @@ function renderWebviewHtml(webview) {
     }
     label:first-child { margin-top: 0; }
     input[type="text"],
+    input[type="password"],
     input[type="number"],
     select,
     textarea {
@@ -306,6 +334,47 @@ function renderWebviewHtml(webview) {
     }
     .hidden { display: none !important; }
     .muted { color: var(--muted); font-size: 11px; }
+    .event-card {
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 8px;
+      margin-top: 8px;
+      background: rgba(128, 128, 128, 0.04);
+    }
+    .event-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .event-path {
+      font-family: var(--mono);
+      font-size: 11px;
+      word-break: break-all;
+    }
+    .sub-label {
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 6px;
+      margin-bottom: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pro-bin-item {
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 7px;
+      margin-top: 6px;
+      background: rgba(128, 128, 128, 0.04);
+    }
+    .btn-danger {
+      border-color: rgba(244, 63, 94, 0.45);
+      color: var(--danger);
+    }
     .footer {
       margin-top: 12px;
       padding-top: 8px;
@@ -348,6 +417,10 @@ function renderWebviewHtml(webview) {
     <button class="tab-btn" data-tab="webhook" role="tab" aria-selected="false">Webhook Signer</button>
     <button class="tab-btn" data-tab="sender" role="tab" aria-selected="false">Send Test Webhook</button>
     <button class="tab-btn" data-tab="utils" role="tab" aria-selected="false">Encode &amp; Time</button>
+    <button class="tab-btn tab-btn-wide" data-tab="catcher" role="tab" aria-selected="false">
+      <span>Live Catcher</span>
+      <span class="tab-pill">Free + Pro</span>
+    </button>
   </div>
 
   <!-- TAB 1: JWT DECODE & VERIFY -->
@@ -564,6 +637,68 @@ function renderWebviewHtml(webview) {
     </div>
   </section>
 
+  <!-- TAB 5: LIVE CATCHER (FREE 24H + OPTIONAL PRO) -->
+  <section id="panel-catcher" class="panel">
+    <div class="card">
+      <div class="card-title">
+        <span>Instant Public Webhook URL</span>
+        <span class="pill pill-ok">Free · No Key</span>
+      </div>
+      <div class="muted">
+        Create a free public HTTPS URL on MCP Watch Cloud to capture real Stripe, GitHub, Slack &amp; Svix webhooks and replay them directly to localhost.
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btn-catcher-create-free" type="button">Create Free 24h Webhook URL</button>
+      </div>
+      <div id="catcher-free-status"></div>
+      <div id="catcher-active-bin"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Incoming Requests &amp; Localhost Replay</span>
+        <span class="pill pill-info" id="catcher-event-count">0 events</span>
+      </div>
+      <label for="catcher-replay-url">Replay Target URL (preserves method, signature headers &amp; exact raw body)</label>
+      <input id="catcher-replay-url" type="text" value="http://localhost:3000/webhook" placeholder="http://localhost:3000/webhook" />
+      <div class="actions">
+        <button class="btn btn-primary" id="btn-catcher-refresh" type="button">Refresh Requests</button>
+        <button class="btn" id="btn-catcher-poll" type="button">Start Auto-Poll (5s)</button>
+      </div>
+      <div id="catcher-events-status"></div>
+      <div id="catcher-events-list" class="muted" style="margin-top:8px;">
+        Create a free 24h webhook URL above (or select a Pro bin below) to start inspecting incoming webhooks.
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Optional Pro Permanent Bins</span>
+        <span class="pill pill-info">$5/30d · No KYC</span>
+      </div>
+      <div class="muted">
+        Optional upgrade via MCP Watch Cloud ($5/30d USDC, zero signup/KYC): 7-day permanent bins, up to 200 events, and optional Discord/Slack forwarding.
+      </div>
+      <label for="catcher-pro-key">MCP Watch Cloud API Key (mcpw_...)</label>
+      <input id="catcher-pro-key" type="password" placeholder="mcpw_..." />
+      <div class="actions">
+        <button class="btn" id="btn-catcher-save-key" type="button">Save Key</button>
+        <button class="btn" id="btn-catcher-list-pro" type="button">Load Pro Bins</button>
+        <button class="btn" id="btn-catcher-clear-key" type="button">Clear Key</button>
+        <button class="btn" id="btn-catcher-open-pro" type="button">Get Pro ($5/30d)</button>
+      </div>
+      <label for="catcher-pro-name">Pro Bin Name (optional)</label>
+      <input id="catcher-pro-name" type="text" placeholder="stripe-dev-hooks" />
+      <label for="catcher-pro-forward">Discord / Slack Forwarding URL (optional)</label>
+      <input id="catcher-pro-forward" type="text" placeholder="https://discord.com/api/webhooks/..." />
+      <div class="actions">
+        <button class="btn btn-primary" id="btn-catcher-create-pro" type="button">Create Pro Permanent Bin</button>
+      </div>
+      <div id="catcher-pro-status"></div>
+      <div id="catcher-pro-bins"></div>
+    </div>
+  </section>
+
   <footer class="footer">
     <span>Zero-dep local crypto</span>
     <div class="footer-links">
@@ -578,6 +713,7 @@ function renderWebviewHtml(webview) {
       const vscode = acquireVsCodeApi();
       const PROVIDERS = ${providersJson};
       const LINKS = ${linksJson};
+      const WATCH_CLOUD_PRO_URL = ${JSON.stringify(WATCH_CLOUD_PRO_URL).replace(/</g, "\\u003c")};
       const SAMPLES = ${samplesJson};
 
       function $(id) { return document.getElementById(id); }
@@ -799,6 +935,369 @@ function renderWebviewHtml(webview) {
       });
       $("link-moni-tools").addEventListener("click", () => {
         vscode.postMessage({ type: "openExternal", url: LINKS.moniTools });
+      });
+
+      // Live Catcher state & controls (Tab 5)
+      let catcherActiveBin = null;
+      let catcherEvents = [];
+      let catcherPollTimer = null;
+      let catcherReplayResults = Object.create(null);
+
+      function stopCatcherPolling() {
+        if (catcherPollTimer !== null) {
+          clearInterval(catcherPollTimer);
+          catcherPollTimer = null;
+        }
+        const pollBtn = $("btn-catcher-poll");
+        if (pollBtn) {
+          pollBtn.textContent = "Start Auto-Poll (5s)";
+        }
+      }
+
+      function startCatcherPolling() {
+        if (!catcherActiveBin || !catcherActiveBin.id) {
+          renderAlert($("catcher-events-status"), "warning", "Create or select a webhook bin before starting Auto-Poll.");
+          return;
+        }
+        stopCatcherPolling();
+        $("btn-catcher-poll").textContent = "Stop Auto-Poll (5s)";
+        vscode.postMessage({ type: "catcherFetchEvents" });
+        catcherPollTimer = setInterval(() => {
+          if (!catcherActiveBin || !catcherActiveBin.id) {
+            stopCatcherPolling();
+            return;
+          }
+          vscode.postMessage({ type: "catcherFetchEvents" });
+        }, 5000);
+      }
+
+      function formatHeadersText(event) {
+        const hdrs = event && event.headers && typeof event.headers === "object"
+          ? event.headers
+          : (() => {
+              if (event && typeof event.headers_json === "string" && event.headers_json.trim()) {
+                try { return JSON.parse(event.headers_json); } catch { return {}; }
+              }
+              return {};
+            })();
+        const entries = Object.entries(hdrs);
+        if (entries.length === 0) return "(no headers recorded)";
+        return entries.map(([k, v]) => k + ": " + String(v ?? "")).join("\\n");
+      }
+
+      function tryFormatJsonBody(rawBody) {
+        const text = rawBody === undefined || rawBody === null ? "" : String(rawBody);
+        if (!text.trim()) return { formatted: "(empty body)", isJson: false };
+        try {
+          const parsed = JSON.parse(text);
+          return { formatted: JSON.stringify(parsed, null, 2), isJson: true };
+        } catch {
+          return { formatted: text, isJson: false };
+        }
+      }
+
+      function renderActiveCatcherBin() {
+        const root = $("catcher-active-bin");
+        if (!catcherActiveBin || !catcherActiveBin.id) {
+          root.replaceChildren();
+          return;
+        }
+        const bin = catcherActiveBin;
+        const frag = document.createDocumentFragment();
+        const box = el("div", "kv-list");
+        box.style.marginTop = "8px";
+
+        const urlItem = el("div", "kv-item");
+        const urlKey = el("div", "kv-key");
+        urlKey.appendChild(el("span", "", bin.name ? "Active URL · " + bin.name : "Active Public Webhook URL"));
+        urlKey.appendChild(el("span", "pill " + (bin.isPro ? "pill-info" : "pill-ok"), bin.isPro ? "Pro" : "Free 24h"));
+        urlItem.appendChild(urlKey);
+        urlItem.appendChild(el("div", "kv-val", bin.hookUrl));
+        box.appendChild(urlItem);
+
+        const metaRow = el("div", "row");
+        metaRow.style.marginTop = "6px";
+        metaRow.appendChild(el("span", "pill pill-info", "ID: " + bin.id));
+        if (bin.maxEvents) {
+          metaRow.appendChild(el("span", "pill pill-info", "Max " + bin.maxEvents + " events"));
+        }
+        if (bin.expiresAt) {
+          metaRow.appendChild(el("span", "pill pill-warn", "Expires " + String(bin.expiresAt)));
+        }
+        if (bin.forwardUrl) {
+          metaRow.appendChild(el("span", "pill pill-ok", "Forwarding On"));
+        }
+
+        const actions = el("div", "actions");
+        actions.appendChild(copyBtn("Copy URL", bin.hookUrl));
+
+        const testBtn = el("button", "btn btn-xs", "Test in Send Tab");
+        testBtn.type = "button";
+        testBtn.addEventListener("click", () => {
+          $("send-url").value = bin.hookUrl;
+          activateTab("sender");
+        });
+        actions.appendChild(testBtn);
+
+        const delBtn = el("button", "btn btn-xs btn-danger", "Delete Bin");
+        delBtn.type = "button";
+        delBtn.addEventListener("click", () => {
+          stopCatcherPolling();
+          vscode.postMessage({
+            type: "catcherDeleteBin",
+            binId: bin.id,
+            secretToken: bin.secretToken,
+            usePro: Boolean(bin.isPro),
+            scope: "free"
+          });
+        });
+        actions.appendChild(delBtn);
+
+        frag.appendChild(box);
+        frag.appendChild(metaRow);
+        frag.appendChild(actions);
+        root.replaceChildren(frag);
+      }
+
+      function renderReplayFeedback(container, result) {
+        if (!result) {
+          container.replaceChildren();
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        if (result.error) {
+          frag.appendChild(
+            el("div", "alert alert-critical", "Replay Error" + (result.latencyMs ? " (" + result.latencyMs + " ms)" : "") + ": " + result.error)
+          );
+        } else {
+          const row = el("div", "row");
+          row.style.marginTop = "6px";
+          row.appendChild(
+            el(
+              "span",
+              "pill " + (result.ok ? "pill-ok" : "pill-err"),
+              "Replay HTTP " + result.status + (result.statusText ? " " + result.statusText : "")
+            )
+          );
+          row.appendChild(el("span", "pill pill-info", result.latencyMs + " ms"));
+          row.appendChild(el("span", "pill pill-info", result.url));
+          frag.appendChild(row);
+
+          const replayedKeys = Object.keys(result.replayedHeaders || {});
+          if (replayedKeys.length > 0) {
+            const lbl = el("div", "sub-label");
+            lbl.appendChild(el("span", "", "Replayed Safe Headers (" + replayedKeys.length + ")"));
+            frag.appendChild(lbl);
+            const hdrText = Object.entries(result.replayedHeaders)
+              .map(([k, v]) => k + ": " + v)
+              .join("\\n");
+            frag.appendChild(el("pre", "code-box", hdrText));
+          }
+
+          const respLbl = el("div", "sub-label");
+          respLbl.appendChild(el("span", "", "Local Server Response" + (result.truncated ? " (truncated)" : "")));
+          frag.appendChild(respLbl);
+          frag.appendChild(el("pre", "code-box", result.responseBodyPreview || "(empty response body)"));
+        }
+        container.replaceChildren(frag);
+      }
+
+      function renderCatcherEvents(events) {
+        catcherEvents = Array.isArray(events) ? events : [];
+        $("catcher-event-count").textContent = catcherEvents.length + (catcherEvents.length === 1 ? " event" : " events");
+        const list = $("catcher-events-list");
+
+        if (catcherEvents.length === 0) {
+          list.replaceChildren(
+            el(
+              "div",
+              "muted",
+              catcherActiveBin
+                ? "No incoming requests yet. Send a webhook to your public URL above, then click Refresh Requests."
+                : "Create a free 24h webhook URL above (or select a Pro bin below) to start inspecting incoming webhooks."
+            )
+          );
+          return;
+        }
+
+        const frag = document.createDocumentFragment();
+        catcherEvents.forEach((ev, idx) => {
+          const eventKey = String(ev.id || ("ev-" + idx));
+          const card = el("div", "event-card");
+
+          const meta = el("div", "event-meta");
+          const left = el("div", "row");
+          left.appendChild(el("span", "pill pill-ok", String(ev.method || "POST").toUpperCase()));
+          const pathText = (ev.path || "/") + (ev.query_string ? (String(ev.query_string).startsWith("?") ? ev.query_string : "?" + ev.query_string) : "");
+          left.appendChild(el("span", "event-path", pathText));
+          meta.appendChild(left);
+
+          const right = el("div", "row");
+          if (ev.body_bytes !== undefined && ev.body_bytes !== null) {
+            right.appendChild(el("span", "pill pill-info", String(ev.body_bytes) + " B"));
+          }
+          if (ev.country) {
+            right.appendChild(el("span", "pill pill-info", String(ev.country)));
+          }
+          if (ev.received_at) {
+            right.appendChild(el("span", "muted", String(ev.received_at)));
+          }
+          meta.appendChild(right);
+          card.appendChild(meta);
+
+          const headersText = formatHeadersText(ev);
+          const rawBody = ev.body === undefined || ev.body === null ? "" : String(ev.body);
+          const bodyInfo = tryFormatJsonBody(rawBody);
+
+          const actionRow = el("div", "actions");
+          const replayBtn = el("button", "btn btn-primary btn-xs", "Replay to Localhost");
+          replayBtn.type = "button";
+          replayBtn.addEventListener("click", () => {
+            const targetUrl = $("catcher-replay-url").value.trim() || "http://localhost:3000/webhook";
+            replayOut.replaceChildren(el("div", "alert alert-info", "Replaying to " + targetUrl + "..."));
+            vscode.postMessage({
+              type: "catcherReplayEvent",
+              targetUrl,
+              eventKey,
+              event: ev
+            });
+          });
+          actionRow.appendChild(replayBtn);
+          actionRow.appendChild(copyBtn("Copy Body", rawBody));
+          actionRow.appendChild(copyBtn("Copy Headers", headersText));
+          card.appendChild(actionRow);
+
+          const hdrLabel = el("div", "sub-label");
+          hdrLabel.appendChild(el("span", "", "Captured Headers"));
+          card.appendChild(hdrLabel);
+          card.appendChild(el("pre", "code-box", headersText));
+
+          let showPretty = bodyInfo.isJson;
+          const bodyLabel = el("div", "sub-label");
+          bodyLabel.appendChild(el("span", "", bodyInfo.isJson ? "Body (Formatted JSON)" : "Raw Body"));
+          const bodyPre = el("pre", "code-box", showPretty ? bodyInfo.formatted : (rawBody || "(empty body)"));
+          if (bodyInfo.isJson) {
+            const toggleBtn = el("button", "btn btn-xs", "Show Raw");
+            toggleBtn.type = "button";
+            toggleBtn.addEventListener("click", () => {
+              showPretty = !showPretty;
+              bodyPre.textContent = showPretty ? bodyInfo.formatted : (rawBody || "(empty body)");
+              toggleBtn.textContent = showPretty ? "Show Raw" : "Format JSON";
+            });
+            bodyLabel.appendChild(toggleBtn);
+          }
+          card.appendChild(bodyLabel);
+          card.appendChild(bodyPre);
+
+          const replayOut = el("div", "");
+          if (catcherReplayResults[eventKey]) {
+            renderReplayFeedback(replayOut, catcherReplayResults[eventKey]);
+          }
+          card.appendChild(replayOut);
+          frag.appendChild(card);
+        });
+        list.replaceChildren(frag);
+      }
+
+      function renderProBinsList(bins) {
+        const root = $("catcher-pro-bins");
+        const arr = Array.isArray(bins) ? bins : [];
+        if (arr.length === 0) {
+          root.replaceChildren(el("div", "muted", "No Pro bins found for this key yet. Create one above."));
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        arr.forEach((bin) => {
+          const item = el("div", "pro-bin-item");
+          const top = el("div", "kv-key");
+          top.appendChild(el("span", "", bin.name ? bin.name + " (" + bin.id + ")" : bin.id));
+          if (bin.eventCount !== null && bin.eventCount !== undefined) {
+            top.appendChild(el("span", "pill pill-info", String(bin.eventCount) + " events"));
+          }
+          item.appendChild(top);
+          item.appendChild(el("div", "kv-val", bin.hookUrl));
+          if (bin.forwardUrl) {
+            item.appendChild(el("div", "muted", "Forwards to: " + bin.forwardUrl));
+          }
+          const actions = el("div", "actions");
+          const inspectBtn = el("button", "btn btn-primary btn-xs", "Inspect");
+          inspectBtn.type = "button";
+          inspectBtn.addEventListener("click", () => {
+            vscode.postMessage({ type: "catcherSelectBin", bin });
+          });
+          actions.appendChild(inspectBtn);
+          actions.appendChild(copyBtn("Copy URL", bin.hookUrl));
+          const delBtn = el("button", "btn btn-xs btn-danger", "Delete");
+          delBtn.type = "button";
+          delBtn.addEventListener("click", () => {
+            vscode.postMessage({
+              type: "catcherDeleteBin",
+              binId: bin.id,
+              secretToken: bin.secretToken,
+              usePro: true,
+              scope: "pro"
+            });
+          });
+          actions.appendChild(delBtn);
+          item.appendChild(actions);
+          frag.appendChild(item);
+        });
+        root.replaceChildren(frag);
+      }
+
+      $("btn-catcher-create-free").addEventListener("click", () => {
+        stopCatcherPolling();
+        renderAlert($("catcher-free-status"), "info", "Creating free 24h public webhook URL...");
+        vscode.postMessage({ type: "catcherCreateBin", usePro: false });
+      });
+
+      $("btn-catcher-refresh").addEventListener("click", () => {
+        if (!catcherActiveBin || !catcherActiveBin.id) {
+          renderAlert($("catcher-events-status"), "warning", "Create a free 24h webhook URL first.");
+          return;
+        }
+        renderAlert($("catcher-events-status"), "info", "Fetching incoming requests...");
+        vscode.postMessage({ type: "catcherFetchEvents" });
+      });
+
+      $("btn-catcher-poll").addEventListener("click", () => {
+        if (catcherPollTimer !== null) {
+          stopCatcherPolling();
+          renderAlert($("catcher-events-status"), "info", "Auto-poll stopped.");
+        } else {
+          startCatcherPolling();
+        }
+      });
+
+      $("btn-catcher-save-key").addEventListener("click", () => {
+        vscode.postMessage({ type: "catcherSaveProKey", apiKey: $("catcher-pro-key").value });
+      });
+
+      $("btn-catcher-clear-key").addEventListener("click", () => {
+        $("catcher-pro-key").value = "";
+        $("catcher-pro-bins").replaceChildren();
+        vscode.postMessage({ type: "catcherClearProKey" });
+      });
+
+      $("btn-catcher-list-pro").addEventListener("click", () => {
+        renderAlert($("catcher-pro-status"), "info", "Loading Pro bins...");
+        vscode.postMessage({ type: "catcherListProBins", apiKey: $("catcher-pro-key").value });
+      });
+
+      $("btn-catcher-create-pro").addEventListener("click", () => {
+        stopCatcherPolling();
+        renderAlert($("catcher-pro-status"), "info", "Creating Pro permanent bin...");
+        vscode.postMessage({
+          type: "catcherCreateBin",
+          usePro: true,
+          apiKey: $("catcher-pro-key").value,
+          name: $("catcher-pro-name").value,
+          forwardUrl: $("catcher-pro-forward").value
+        });
+      });
+
+      $("btn-catcher-open-pro").addEventListener("click", () => {
+        vscode.postMessage({ type: "openExternal", url: WATCH_CLOUD_PRO_URL });
       });
 
       function renderJwtDecoded(decoded, verifyData) {
@@ -1143,8 +1642,112 @@ function renderWebviewHtml(webview) {
           item.appendChild(kr);
           item.appendChild(el("div", "kv-val", msg.uuid));
           $("uuid-result").replaceChildren(item);
+          return;
+        }
+        if (msg.type === "catcherState") {
+          catcherActiveBin = msg.activeBin || null;
+          if (typeof msg.proApiKey === "string") {
+            $("catcher-pro-key").value = msg.proApiKey;
+          }
+          if (typeof msg.replayUrl === "string" && msg.replayUrl) {
+            $("catcher-replay-url").value = msg.replayUrl;
+          }
+          renderActiveCatcherBin();
+          renderCatcherEvents(catcherEvents);
+          return;
+        }
+        if (msg.type === "catcherBinCreated") {
+          catcherActiveBin = msg.bin || null;
+          catcherEvents = [];
+          catcherReplayResults = Object.create(null);
+          renderActiveCatcherBin();
+          renderCatcherEvents([]);
+          $("catcher-events-status").replaceChildren();
+          const targetStatus = msg.usePro ? $("catcher-pro-status") : $("catcher-free-status");
+          renderAlert(targetStatus, "ok", (msg.usePro ? "Pro permanent bin ready: " : "Free 24h webhook URL ready: ") + (catcherActiveBin ? catcherActiveBin.hookUrl : ""));
+          if (msg.usePro && $("catcher-pro-key").value.trim()) {
+            vscode.postMessage({ type: "catcherListProBins", apiKey: $("catcher-pro-key").value });
+          }
+          return;
+        }
+        if (msg.type === "catcherBinSelected") {
+          catcherActiveBin = msg.bin || null;
+          catcherReplayResults = Object.create(null);
+          renderActiveCatcherBin();
+          renderAlert($("catcher-free-status"), "ok", "Inspecting bin: " + (catcherActiveBin ? catcherActiveBin.hookUrl : ""));
+          return;
+        }
+        if (msg.type === "catcherEvents") {
+          if (msg.bin && msg.bin.id) {
+            catcherActiveBin = Object.assign({}, catcherActiveBin || {}, msg.bin);
+            renderActiveCatcherBin();
+          }
+          renderCatcherEvents(msg.events || []);
+          const count = Array.isArray(msg.events) ? msg.events.length : 0;
+          renderAlert($("catcher-events-status"), "ok", "Synced " + count + (count === 1 ? " request" : " requests") + " at " + (msg.fetchedAt || "just now") + ".");
+          return;
+        }
+        if (msg.type === "catcherEventsError") {
+          renderAlert($("catcher-events-status"), "critical", msg.error);
+          return;
+        }
+        if (msg.type === "catcherBinDeleted") {
+          if (msg.wasActive || (catcherActiveBin && catcherActiveBin.id === msg.binId)) {
+            stopCatcherPolling();
+            catcherActiveBin = null;
+            catcherEvents = [];
+            catcherReplayResults = Object.create(null);
+            renderActiveCatcherBin();
+            renderCatcherEvents([]);
+          }
+          const delTarget = msg.scope === "pro" ? $("catcher-pro-status") : $("catcher-free-status");
+          renderAlert(delTarget, "info", "Deleted webhook bin " + msg.binId + ".");
+          if ($("catcher-pro-key").value.trim()) {
+            vscode.postMessage({ type: "catcherListProBins", apiKey: $("catcher-pro-key").value });
+          }
+          return;
+        }
+        if (msg.type === "catcherReplayResult") {
+          if (msg.eventId !== undefined && msg.eventId !== null) {
+            catcherReplayResults[String(msg.eventId)] = msg.data;
+            renderCatcherEvents(catcherEvents);
+          }
+          return;
+        }
+        if (msg.type === "catcherReplayError") {
+          if (msg.eventId !== undefined && msg.eventId !== null) {
+            catcherReplayResults[String(msg.eventId)] = { ok: false, error: msg.error, latencyMs: 0 };
+            renderCatcherEvents(catcherEvents);
+          } else {
+            renderAlert($("catcher-events-status"), "critical", msg.error);
+          }
+          return;
+        }
+        if (msg.type === "catcherProKeySaved") {
+          renderAlert(
+            $("catcher-pro-status"),
+            msg.hasKey ? "ok" : "info",
+            msg.hasKey ? "Pro API key saved locally in VS Code globalState." : "Pro API key cleared."
+          );
+          return;
+        }
+        if (msg.type === "catcherProBins") {
+          $("catcher-pro-status").replaceChildren();
+          renderProBinsList(msg.bins || []);
+          return;
+        }
+        if (msg.type === "catcherProError") {
+          renderAlert($("catcher-pro-status"), "critical", msg.error);
+          return;
+        }
+        if (msg.type === "catcherError") {
+          const target = msg.scope === "pro" ? $("catcher-pro-status") : $("catcher-free-status");
+          renderAlert(target, "critical", msg.error);
         }
       });
+
+      // Request persisted Live Catcher state (does not trigger any network calls)
+      vscode.postMessage({ type: "catcherInit" });
     })();
   </script>
 </body>

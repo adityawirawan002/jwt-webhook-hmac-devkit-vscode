@@ -2,8 +2,12 @@
 
 const crypto = require("node:crypto");
 
+const WATCH_CLOUD_BASE_URL = "https://monitor.monis.dpdns.org";
+const WATCH_CLOUD_PRO_URL = "https://monitor.monis.dpdns.org/#pro";
+
 const LINKS = Object.freeze({
-  mcpWatchCloud: "https://monitor.monis.dpdns.org",
+  mcpWatchCloud: WATCH_CLOUD_BASE_URL,
+  mcpWatchPro: WATCH_CLOUD_PRO_URL,
   moniTools: "https://tools.monis.dpdns.org",
   homepage: "https://monis.dpdns.org"
 });
@@ -853,7 +857,7 @@ async function sendSignedWebhook(options = {}) {
   let signatureResult = null;
   const requestHeaders = {
     "Content-Type": "application/json",
-    "User-Agent": "jwt-webhook-hmac-devkit/1.0.0"
+    "User-Agent": "jwt-webhook-hmac-devkit/1.1.0"
   };
 
   if (options.customHeaders) {
@@ -957,7 +961,476 @@ async function sendSignedWebhook(options = {}) {
   }
 }
 
+const SAFE_REPLAY_EXACT_HEADERS = new Set([
+  "content-type",
+  "accept",
+  "user-agent",
+  "x-hub-signature",
+  "x-hub-signature-256",
+  "x-github-event",
+  "x-github-delivery",
+  "x-github-hook-id",
+  "x-github-hook-installation-target-id",
+  "x-github-hook-installation-target-type",
+  "stripe-signature",
+  "x-slack-signature",
+  "x-slack-request-timestamp",
+  "x-slack-retry-num",
+  "x-slack-retry-reason",
+  "x-signature-ed25519",
+  "x-signature-timestamp",
+  "x-webhook-signature",
+  "x-webhook-id",
+  "x-webhook-timestamp",
+  "x-webhook-event",
+  "webhook-id",
+  "webhook-timestamp",
+  "webhook-signature",
+  "x-shopify-hmac-sha256",
+  "x-shopify-topic",
+  "x-shopify-shop-domain",
+  "x-shopify-webhook-id",
+  "x-twilio-signature",
+  "x-gitlab-token",
+  "x-gitlab-event",
+  "x-gitlab-event-uuid",
+  "x-linear-signature",
+  "x-linear-delivery",
+  "x-linear-event",
+  "x-vercel-signature",
+  "x-paddle-signature",
+  "x-signature",
+  "x-event-type",
+  "x-request-id",
+  "x-correlation-id",
+  "idempotency-key"
+]);
+
+const SAFE_REPLAY_HEADER_PREFIXES = [
+  "svix-",
+  "webhook-",
+  "x-github-",
+  "x-slack-",
+  "x-stripe-",
+  "x-webhook-",
+  "x-hub-",
+  "x-signature-",
+  "x-shopify-",
+  "x-linear-",
+  "x-discord-"
+];
+
+const REPLAY_ALLOWED_METHODS = new Set([
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS"
+]);
+
+function normalizeWatchBaseUrl(baseUrl) {
+  return validateExternalUrl(baseUrl || WATCH_CLOUD_BASE_URL).replace(/\/+$/, "");
+}
+
+function sanitizeWatchApiKey(apiKey) {
+  const key = String(apiKey ?? "").trim();
+  if (!key) return "";
+  if (/[\r\n\s]/.test(key)) {
+    throw new Error("API key must not contain whitespace or newline characters.");
+  }
+  return key;
+}
+
+function normalizeBinId(binId) {
+  const id = String(binId ?? "").trim();
+  if (!id || id === "." || id === ".." || !/^[A-Za-z0-9._-]{2,128}$/.test(id)) {
+    throw new Error("Invalid webhook bin ID.");
+  }
+  return id;
+}
+
+function resolveFetch(fetchImpl) {
+  const fetchFn = typeof fetchImpl === "function" ? fetchImpl : globalThis.fetch;
+  if (typeof fetchFn !== "function") {
+    throw new Error("Fetch API is unavailable in this runtime.");
+  }
+  return fetchFn;
+}
+
+function extractResponseHeaders(resHeaders) {
+  const out = {};
+  if (resHeaders && typeof resHeaders.forEach === "function") {
+    resHeaders.forEach((value, key) => {
+      out[key] = value;
+    });
+  } else if (resHeaders && typeof resHeaders === "object") {
+    for (const [key, value] of Object.entries(resHeaders)) {
+      out[key] = String(value);
+    }
+  }
+  return out;
+}
+
+async function fetchWatchJson(url, init, options = {}) {
+  const fetchFn = resolveFetch(options.fetchImpl);
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Math.min(Number(options.timeoutMs), 60000) : 15000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetchFn(url, {
+      ...init,
+      signal: controller.signal
+    });
+    const text = await res.text();
+    let parsed = null;
+    if (text && text.trim()) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} ${res.statusText || "Request failed"}: ${text.slice(0, 200)}`);
+        }
+        throw new Error("Unexpected non-JSON response from Watch Cloud API.");
+      }
+    }
+    if (!res.ok) {
+      const detail = parsed && (parsed.error || parsed.message);
+      throw new Error(detail ? String(detail) : `HTTP ${res.status} ${res.statusText || "Request failed"}`);
+    }
+    if (parsed && parsed.ok === false) {
+      throw new Error(String(parsed.error || parsed.message || "Watch Cloud API returned ok=false."));
+    }
+    return parsed || { ok: true };
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      throw new Error(`Watch Cloud request timed out after ${timeoutMs}ms.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseCapturedHeaders(event) {
+  if (!event || typeof event !== "object") return {};
+  if (event.headers && typeof event.headers === "object" && !Array.isArray(event.headers)) {
+    return { ...event.headers };
+  }
+  const raw = event.headers_json;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return { ...raw };
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function isSafeReplayHeaderName(headerName) {
+  const lower = String(headerName || "").trim().toLowerCase();
+  if (!lower) return false;
+  if (SAFE_REPLAY_EXACT_HEADERS.has(lower)) return true;
+  return SAFE_REPLAY_HEADER_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+function selectSafeReplayHeaders(rawHeaders) {
+  const replayedHeaders = {};
+  const droppedHeaders = [];
+  if (!rawHeaders || typeof rawHeaders !== "object" || Array.isArray(rawHeaders)) {
+    return { replayedHeaders, droppedHeaders };
+  }
+
+  for (const [key, val] of Object.entries(rawHeaders)) {
+    const name = String(key ?? "").trim();
+    if (!name) continue;
+    if (!isSafeReplayHeaderName(name)) {
+      droppedHeaders.push(name);
+      continue;
+    }
+    const strVal = Array.isArray(val) ? val.join(", ") : String(val ?? "");
+    // Prevent header injection by stripping CR/LF
+    const cleanVal = strVal.replace(/[\r\n]+/g, " ").trim();
+    replayedHeaders[name] = cleanVal;
+  }
+
+  return { replayedHeaders, droppedHeaders };
+}
+
+function normalizeBinRecord(raw, apiBase, fallback = {}) {
+  const id = String((raw && raw.id) || fallback.id || "").trim();
+  return {
+    ok: true,
+    id,
+    secretToken: String((raw && (raw.secretToken ?? raw.secret_token)) || fallback.secretToken || ""),
+    hookUrl: String(
+      (raw && (raw.hookUrl ?? raw.hook_url)) ||
+      (id ? `${apiBase}/hook/${encodeURIComponent(id)}` : "")
+    ),
+    name: (raw && raw.name) || fallback.name || null,
+    forwardUrl: (raw && (raw.forwardUrl ?? raw.forward_url)) || fallback.forwardUrl || null,
+    isPro: Boolean(raw && (raw.isPro ?? raw.is_pro ?? fallback.isPro)),
+    maxEvents: raw && (raw.maxEvents ?? raw.max_events) !== undefined ? (raw.maxEvents ?? raw.max_events) : null,
+    expiresAt: (raw && (raw.expiresAt ?? raw.expires_at)) || null,
+    eventCount: raw && (raw.eventCount ?? raw.event_count) !== undefined ? (raw.eventCount ?? raw.event_count) : null
+  };
+}
+
+async function createWebhookBin(options = {}) {
+  const apiBase = normalizeWatchBaseUrl(options.baseUrl);
+  const apiKey = sanitizeWatchApiKey(options.apiKey);
+  const payload = {};
+
+  if (options.name !== undefined && String(options.name).trim()) {
+    payload.name = String(options.name).trim();
+  }
+  if (options.forwardUrl !== undefined && String(options.forwardUrl).trim()) {
+    payload.forwardUrl = validateExternalUrl(options.forwardUrl);
+  }
+
+  const headers = {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "User-Agent": "jwt-webhook-hmac-devkit/1.1.0"
+  };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+
+  const data = await fetchWatchJson(
+    `${apiBase}/api/hooks/bins`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload)
+    },
+    options
+  );
+
+  if (!data || !data.id) {
+    throw new Error("Watch Cloud API did not return a webhook bin ID.");
+  }
+
+  return normalizeBinRecord(data, apiBase, {
+    name: payload.name || null,
+    forwardUrl: payload.forwardUrl || null,
+    isPro: Boolean(apiKey)
+  });
+}
+
+async function fetchWebhookBinEvents(options = {}) {
+  const apiBase = normalizeWatchBaseUrl(options.baseUrl);
+  const binId = normalizeBinId(options.binId);
+  const secretToken = String(options.secretToken ?? "").trim();
+  const apiKey = sanitizeWatchApiKey(options.apiKey);
+
+  if (!secretToken && !apiKey) {
+    throw new Error("A bin secretToken or Pro API key is required to fetch webhook events.");
+  }
+
+  const query = secretToken ? `?token=${encodeURIComponent(secretToken)}` : "";
+  const headers = {
+    "Accept": "application/json",
+    "User-Agent": "jwt-webhook-hmac-devkit/1.1.0"
+  };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+
+  const data = await fetchWatchJson(
+    `${apiBase}/api/hooks/bins/${encodeURIComponent(binId)}${query}`,
+    {
+      method: "GET",
+      headers
+    },
+    options
+  );
+
+  const rawEvents = Array.isArray(data.events) ? data.events : [];
+  const events = rawEvents.map((ev) => ({
+    ...ev,
+    headers: parseCapturedHeaders(ev)
+  }));
+
+  return {
+    ok: true,
+    bin: data.bin ? normalizeBinRecord(data.bin, apiBase, { id: binId, secretToken }) : null,
+    events
+  };
+}
+
+async function deleteWebhookBin(options = {}) {
+  const apiBase = normalizeWatchBaseUrl(options.baseUrl);
+  const binId = normalizeBinId(options.binId);
+  const secretToken = String(options.secretToken ?? "").trim();
+  const apiKey = sanitizeWatchApiKey(options.apiKey);
+
+  if (!secretToken && !apiKey) {
+    throw new Error("A bin secretToken or Pro API key is required to delete a webhook bin.");
+  }
+
+  const query = secretToken ? `?token=${encodeURIComponent(secretToken)}` : "";
+  const headers = {
+    "Accept": "application/json",
+    "User-Agent": "jwt-webhook-hmac-devkit/1.1.0"
+  };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+
+  const data = await fetchWatchJson(
+    `${apiBase}/api/hooks/bins/${encodeURIComponent(binId)}${query}`,
+    {
+      method: "DELETE",
+      headers
+    },
+    options
+  );
+
+  return {
+    ok: true,
+    id: binId,
+    deleted: true,
+    raw: data
+  };
+}
+
+async function listProWebhookBins(options = {}) {
+  const apiBase = normalizeWatchBaseUrl(options.baseUrl);
+  const apiKey = sanitizeWatchApiKey(options.apiKey);
+
+  if (!apiKey) {
+    throw new Error("A Pro API key (mcpw_...) is required to list Pro webhook bins.");
+  }
+
+  const headers = {
+    "Accept": "application/json",
+    "Authorization": `Bearer ${apiKey}`,
+    "User-Agent": "jwt-webhook-hmac-devkit/1.1.0"
+  };
+
+  const data = await fetchWatchJson(
+    `${apiBase}/api/hooks/bins`,
+    {
+      method: "GET",
+      headers
+    },
+    options
+  );
+
+  const rawBins = Array.isArray(data.bins) ? data.bins : (Array.isArray(data) ? data : []);
+  const bins = rawBins.map((b) => normalizeBinRecord(b, apiBase, { isPro: true }));
+
+  return {
+    ok: true,
+    bins
+  };
+}
+
+async function replayCapturedWebhook(options = {}) {
+  const event = options.event;
+  if (!event || typeof event !== "object") {
+    throw new Error("A captured webhook event object is required for replay.");
+  }
+  const url = validateExternalUrl(options.targetUrl);
+  const method = String(event.method || "POST").trim().toUpperCase();
+  if (!REPLAY_ALLOWED_METHODS.has(method)) {
+    throw new Error(`Unsupported HTTP method "${method}" for webhook replay.`);
+  }
+
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Math.min(Number(options.timeoutMs), 60000) : 15000;
+  const maxPreviewChars = Number(options.maxPreviewChars) > 0 ? Number(options.maxPreviewChars) : 16384;
+
+  const parsedHeaders = parseCapturedHeaders(event);
+  const { replayedHeaders, droppedHeaders } = selectSafeReplayHeaders(parsedHeaders);
+  const hasBody = method !== "GET" && method !== "HEAD";
+  const body = event.body !== undefined && event.body !== null ? String(event.body) : "";
+  const bodyBytes = hasBody ? Buffer.byteLength(body, "utf8") : 0;
+
+  const hasContentType = Object.keys(replayedHeaders).some((k) => k.toLowerCase() === "content-type");
+  if (hasBody && body.length > 0 && !hasContentType) {
+    const trimmed = body.trim();
+    replayedHeaders["content-type"] =
+      trimmed.startsWith("{") || trimmed.startsWith("[")
+        ? "application/json"
+        : "text/plain; charset=utf-8";
+  }
+
+  const fetchFn = resolveFetch(options.fetchImpl);
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const fetchInit = {
+    method,
+    headers: replayedHeaders,
+    signal: controller.signal
+  };
+  if (hasBody) {
+    fetchInit.body = body;
+  }
+
+  try {
+    const res = await fetchFn(url, fetchInit);
+    const rawText = await res.text();
+    const latencyMs = Date.now() - startedAt;
+    const responseHeaders = extractResponseHeaders(res.headers);
+    const responseBytes = Buffer.byteLength(rawText, "utf8");
+    const truncated = rawText.length > maxPreviewChars;
+    const responseBodyPreview = truncated ? rawText.slice(0, maxPreviewChars) : rawText;
+
+    return {
+      ok: Boolean(res.ok),
+      url,
+      method,
+      status: res.status,
+      statusText: res.statusText || "",
+      latencyMs,
+      replayedHeaders,
+      droppedHeaders,
+      bodyBytes,
+      responseHeaders,
+      responseBodyPreview,
+      responseBytes,
+      truncated,
+      error: null
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    const isAbort = err && err.name === "AbortError";
+    return {
+      ok: false,
+      url,
+      method,
+      status: 0,
+      statusText: "",
+      latencyMs,
+      replayedHeaders,
+      droppedHeaders,
+      bodyBytes,
+      responseHeaders: {},
+      responseBodyPreview: "",
+      responseBytes: 0,
+      truncated: false,
+      error: isAbort ? `Replay timed out after ${timeoutMs}ms.` : (err && err.message ? err.message : String(err))
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 module.exports = {
+  WATCH_CLOUD_BASE_URL,
+  WATCH_CLOUD_PRO_URL,
   LINKS,
   HS_ALGORITHMS,
   WEBHOOK_PROVIDERS,
@@ -981,5 +1454,12 @@ module.exports = {
   decodeSvixSecret,
   generateWebhookSignature,
   verifyWebhookSignature,
-  sendSignedWebhook
+  sendSignedWebhook,
+  parseCapturedHeaders,
+  selectSafeReplayHeaders,
+  createWebhookBin,
+  fetchWebhookBinEvents,
+  deleteWebhookBin,
+  listProWebhookBins,
+  replayCapturedWebhook
 };

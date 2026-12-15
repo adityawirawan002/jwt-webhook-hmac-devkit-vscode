@@ -7,6 +7,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const {
+  WATCH_CLOUD_BASE_URL,
+  WATCH_CLOUD_PRO_URL,
   LINKS,
   validateExternalUrl,
   timingSafeEqualStrings,
@@ -24,7 +26,12 @@ const {
   computeHmac,
   generateWebhookSignature,
   verifyWebhookSignature,
-  sendSignedWebhook
+  sendSignedWebhook,
+  createWebhookBin,
+  fetchWebhookBinEvents,
+  deleteWebhookBin,
+  listProWebhookBins,
+  replayCapturedWebhook
 } = require("../src/core");
 const { renderWebviewHtml } = require("../src/webview");
 
@@ -485,7 +492,7 @@ test("Encoding, timestamp, UUID v4, URL validation, and timingSafeEqualStrings",
 // 5. Strict Nonce CSP & Zero Unsafe innerHTML Webview Security Check
 // ---------------------------------------------------------------------------
 
-test("Webview renders strict nonce CSP, unique nonces, 4 tabs, and zero unsafe innerHTML", () => {
+test("Webview renders strict nonce CSP, unique nonces, 5 tabs including Live Catcher, and zero unsafe innerHTML/eval/inline handlers", () => {
   const html1 = renderWebviewHtml({ cspSource: "vscode-webview://unit-test" });
   const html2 = renderWebviewHtml({ cspSource: "vscode-webview://unit-test" });
 
@@ -499,21 +506,29 @@ test("Webview renders strict nonce CSP, unique nonces, 4 tabs, and zero unsafe i
   assert.ok(html1.includes(`<script nonce="${cspMatch1[1]}">`), "Script tag must match CSP nonce");
   assert.ok(!html1.includes("unsafe-eval"), "CSP must never allow unsafe-eval");
 
-  // Check all 4 tabs exist
+  // Check all 5 tabs exist
   assert.ok(html1.includes('data-tab="jwt"'));
   assert.ok(html1.includes('data-tab="webhook"'));
   assert.ok(html1.includes('data-tab="sender"'));
   assert.ok(html1.includes('data-tab="utils"'));
+  assert.ok(html1.includes('data-tab="catcher"'));
+  assert.ok(html1.includes("Live Catcher"));
+  assert.ok(html1.includes("Free + Pro"));
+  assert.ok(html1.includes("Create Free 24h Webhook URL"));
+  assert.ok(html1.includes("https://monitor.monis.dpdns.org/#pro"));
 
   // Subtle optional companion links present
   assert.ok(html1.includes("https://monitor.monis.dpdns.org"));
   assert.ok(html1.includes("https://tools.monis.dpdns.org"));
 
-  // Static source check: zero unsafe innerHTML / outerHTML / insertAdjacentHTML in src/webview.js
+  // Static source check: zero unsafe innerHTML / outerHTML / insertAdjacentHTML / eval / inline on*= handlers in src/webview.js
   const webviewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "webview.js"), "utf8");
   assert.equal(/\binnerHTML\b/.test(webviewSrc), false, "src/webview.js must not use innerHTML");
   assert.equal(/\bouterHTML\b/.test(webviewSrc), false, "src/webview.js must not use outerHTML");
   assert.equal(/\binsertAdjacentHTML\b/.test(webviewSrc), false, "src/webview.js must not use insertAdjacentHTML");
+  assert.equal(/\beval\s*\(/.test(webviewSrc), false, "src/webview.js must not call eval()");
+  const htmlWithoutScript = html1.replace(/<script[\s\S]*?<\/script>/g, "");
+  assert.equal(/\son[a-z]+\s*=/i.test(htmlWithoutScript), false, "HTML must not contain inline on*= event handlers");
 
   // Inline webview script parses cleanly as valid JS
   const scriptMatch = html1.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/);
@@ -525,7 +540,7 @@ test("package.json declares zero runtime dependencies and exact publisher/comman
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
   assert.equal(pkg.name, "jwt-webhook-hmac-devkit");
   assert.equal(pkg.publisher, "adityawirawan002");
-  assert.equal(pkg.version, "1.0.0");
+  assert.equal(pkg.version, "1.1.0");
   assert.equal(pkg.license, "MIT");
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -536,4 +551,291 @@ test("package.json declares zero runtime dependencies and exact publisher/comman
     "jwtWebhookDevkit.generateHmacSelection",
     "jwtWebhookDevkit.verifyWebhookSelection"
   ]);
+});
+
+// ---------------------------------------------------------------------------
+// 6. Live Catcher (MCP Watch Cloud Bins, Event Fetch, Delete, Pro List & Replay)
+// ---------------------------------------------------------------------------
+
+test("createWebhookBin creates free 24h bin without auth and Pro bin with Bearer + forwarding URL", async () => {
+  assert.equal(WATCH_CLOUD_BASE_URL, "https://monitor.monis.dpdns.org");
+  assert.equal(WATCH_CLOUD_PRO_URL, "https://monitor.monis.dpdns.org/#pro");
+
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    calls.push({ url, init });
+    const isPro = Boolean(init.headers && init.headers.Authorization);
+    const parsedBody = JSON.parse(init.body || "{}");
+    return {
+      ok: true,
+      status: 201,
+      statusText: "Created",
+      async text() {
+        return JSON.stringify({
+          ok: true,
+          id: isPro ? "bin_pro_777" : "bin_free_123",
+          secretToken: isPro ? "sec_pro_tok" : "sec_free_tok",
+          hookUrl: `https://monitor.monis.dpdns.org/hook/${isPro ? "bin_pro_777" : "bin_free_123"}`,
+          name: parsedBody.name || null,
+          forwardUrl: parsedBody.forwardUrl || null,
+          isPro,
+          maxEvents: isPro ? 200 : 25,
+          expiresAt: isPro ? "2026-12-22T00:00:00Z" : "2026-12-16T00:00:00Z"
+        });
+      }
+    };
+  };
+
+  const freeBin = await createWebhookBin({ fetchImpl: mockFetch });
+  assert.equal(freeBin.ok, true);
+  assert.equal(freeBin.id, "bin_free_123");
+  assert.equal(freeBin.secretToken, "sec_free_tok");
+  assert.equal(freeBin.hookUrl, "https://monitor.monis.dpdns.org/hook/bin_free_123");
+  assert.equal(freeBin.isPro, false);
+  assert.equal(freeBin.maxEvents, 25);
+  assert.equal(calls[0].url, "https://monitor.monis.dpdns.org/api/hooks/bins");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers.Authorization, undefined);
+
+  const proBin = await createWebhookBin({
+    apiKey: "mcpw_test_pro_key_123",
+    name: "stripe-staging",
+    forwardUrl: "https://discord.com/api/webhooks/123/abc",
+    fetchImpl: mockFetch
+  });
+  assert.equal(proBin.ok, true);
+  assert.equal(proBin.id, "bin_pro_777");
+  assert.equal(proBin.isPro, true);
+  assert.equal(proBin.maxEvents, 200);
+  assert.equal(proBin.name, "stripe-staging");
+  assert.equal(proBin.forwardUrl, "https://discord.com/api/webhooks/123/abc");
+  assert.equal(calls[1].init.headers.Authorization, "Bearer mcpw_test_pro_key_123");
+  assert.deepEqual(JSON.parse(calls[1].init.body), {
+    name: "stripe-staging",
+    forwardUrl: "https://discord.com/api/webhooks/123/abc"
+  });
+
+  await assert.rejects(
+    () => createWebhookBin({ forwardUrl: "javascript:alert(1)", fetchImpl: mockFetch }),
+    /Unsupported URL protocol/
+  );
+});
+
+test("fetchWebhookBinEvents and deleteWebhookBin authenticate via token or Bearer and parse headers_json", async () => {
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    calls.push({ url, init });
+    if (init.method === "GET") {
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        async text() {
+          return JSON.stringify({
+            ok: true,
+            bin: { id: "bin_abc", hookUrl: "https://monitor.monis.dpdns.org/hook/bin_abc", isPro: false },
+            events: [
+              {
+                id: "ev_1",
+                method: "POST",
+                path: "/hook/bin_abc",
+                query_string: "source=stripe",
+                headers_json: JSON.stringify({
+                  "content-type": "application/json",
+                  "stripe-signature": "t=1700000000,v1=deadbeef"
+                }),
+                body: '{"id":"evt_123"}',
+                body_bytes: 16,
+                country: "US",
+                received_at: "2026-12-15T08:00:00Z"
+              }
+            ]
+          });
+        }
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      async text() {
+        return JSON.stringify({ ok: true, deleted: true });
+      }
+    };
+  };
+
+  const fetched = await fetchWebhookBinEvents({
+    binId: "bin_abc",
+    secretToken: "tok_secret_99",
+    fetchImpl: mockFetch
+  });
+  assert.equal(fetched.ok, true);
+  assert.equal(fetched.events.length, 1);
+  assert.equal(fetched.events[0].id, "ev_1");
+  assert.equal(fetched.events[0].headers["stripe-signature"], "t=1700000000,v1=deadbeef");
+  assert.equal(
+    calls[0].url,
+    "https://monitor.monis.dpdns.org/api/hooks/bins/bin_abc?token=tok_secret_99"
+  );
+
+  const deleted = await deleteWebhookBin({
+    binId: "bin_abc",
+    secretToken: "tok_secret_99",
+    fetchImpl: mockFetch
+  });
+  assert.equal(deleted.ok, true);
+  assert.equal(deleted.deleted, true);
+  assert.equal(calls[1].init.method, "DELETE");
+  assert.equal(
+    calls[1].url,
+    "https://monitor.monis.dpdns.org/api/hooks/bins/bin_abc?token=tok_secret_99"
+  );
+
+  await assert.rejects(
+    () => fetchWebhookBinEvents({ binId: "bin_abc", fetchImpl: mockFetch }),
+    /secretToken or Pro API key is required/
+  );
+});
+
+test("listProWebhookBins requires Pro API key and lists normalized permanent bins", async () => {
+  let captured = null;
+  const mockFetch = async (url, init) => {
+    captured = { url, init };
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      async text() {
+        return JSON.stringify({
+          ok: true,
+          bins: [
+            {
+              id: "pro_bin_1",
+              name: "github-prod",
+              hookUrl: "https://monitor.monis.dpdns.org/hook/pro_bin_1",
+              forwardUrl: "https://hooks.slack.com/services/T00/B00/XXX",
+              isPro: true,
+              maxEvents: 200,
+              eventCount: 14,
+              expiresAt: "2026-12-22T00:00:00Z"
+            }
+          ]
+        });
+      }
+    };
+  };
+
+  await assert.rejects(
+    () => listProWebhookBins({ apiKey: "", fetchImpl: mockFetch }),
+    /Pro API key/
+  );
+
+  const res = await listProWebhookBins({ apiKey: "mcpw_pro_live_999", fetchImpl: mockFetch });
+  assert.equal(res.ok, true);
+  assert.equal(res.bins.length, 1);
+  assert.equal(res.bins[0].id, "pro_bin_1");
+  assert.equal(res.bins[0].name, "github-prod");
+  assert.equal(res.bins[0].eventCount, 14);
+  assert.equal(res.bins[0].isPro, true);
+  assert.equal(captured.url, "https://monitor.monis.dpdns.org/api/hooks/bins");
+  assert.equal(captured.init.headers.Authorization, "Bearer mcpw_pro_live_999");
+});
+
+test("replayCapturedWebhook preserves exact raw body and webhook signature headers while stripping unsafe proxy headers", async () => {
+  // Generate a real GitHub signature for a raw JSON body with non-canonical spacing
+  const rawBody = '{ "event":  "push",  "ref": "refs/heads/main" }';
+  const ghSecret = "whsec_replay_test_secret";
+  const ghSig = generateWebhookSignature({ provider: "github", body: rawBody, secret: ghSecret });
+
+  const capturedEvent = {
+    id: "ev_replay_42",
+    method: "POST",
+    path: "/hook/bin_1",
+    query_string: "",
+    headers_json: JSON.stringify({
+      "content-type": "application/json; charset=utf-8",
+      "x-hub-signature-256": ghSig.signature,
+      "x-github-event": "push",
+      "stripe-signature": "t=1700000000,v1=abc123",
+      "x-slack-signature": "v0=slackhex",
+      "x-slack-request-timestamp": "1700000000",
+      "svix-id": "msg_svix_1",
+      "svix-timestamp": "1700000000",
+      "svix-signature": "v1,base64sig==",
+      "host": "monitor.monis.dpdns.org",
+      "content-length": "999",
+      "cf-connecting-ip": "203.0.113.10",
+      "cf-ray": "abc123-IAD",
+      "x-forwarded-for": "203.0.113.10",
+      "cookie": "session=secret",
+      "authorization": "Bearer should-not-forward"
+    }),
+    body: rawBody,
+    body_bytes: Buffer.byteLength(rawBody, "utf8")
+  };
+
+  let replayedReq = null;
+  const mockFetch = async (url, init) => {
+    replayedReq = { url, init };
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      headers: new Map([["content-type", "application/json"]]),
+      async text() {
+        return JSON.stringify({ received: true });
+      }
+    };
+  };
+
+  const res = await replayCapturedWebhook({
+    event: capturedEvent,
+    targetUrl: "http://localhost:3000/webhook",
+    fetchImpl: mockFetch
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 200);
+  assert.equal(res.method, "POST");
+  assert.equal(replayedReq.url, "http://localhost:3000/webhook");
+  assert.equal(replayedReq.init.body, rawBody, "Exact raw body must be preserved byte-for-byte");
+
+  // Safe webhook & signature headers preserved
+  assert.equal(replayedReq.init.headers["content-type"], "application/json; charset=utf-8");
+  assert.equal(replayedReq.init.headers["x-hub-signature-256"], ghSig.signature);
+  assert.equal(replayedReq.init.headers["x-github-event"], "push");
+  assert.equal(replayedReq.init.headers["stripe-signature"], "t=1700000000,v1=abc123");
+  assert.equal(replayedReq.init.headers["x-slack-signature"], "v0=slackhex");
+  assert.equal(replayedReq.init.headers["x-slack-request-timestamp"], "1700000000");
+  assert.equal(replayedReq.init.headers["svix-id"], "msg_svix_1");
+  assert.equal(replayedReq.init.headers["svix-timestamp"], "1700000000");
+  assert.equal(replayedReq.init.headers["svix-signature"], "v1,base64sig==");
+
+  // Unsafe proxy/CDN/hop-by-hop/auth headers stripped
+  assert.equal(replayedReq.init.headers["host"], undefined);
+  assert.equal(replayedReq.init.headers["content-length"], undefined);
+  assert.equal(replayedReq.init.headers["cf-connecting-ip"], undefined);
+  assert.equal(replayedReq.init.headers["cf-ray"], undefined);
+  assert.equal(replayedReq.init.headers["x-forwarded-for"], undefined);
+  assert.equal(replayedReq.init.headers["cookie"], undefined);
+  assert.equal(replayedReq.init.headers["authorization"], undefined);
+  assert.ok(res.droppedHeaders.includes("host"));
+  assert.ok(res.droppedHeaders.includes("cf-connecting-ip"));
+  assert.ok(res.droppedHeaders.includes("cookie"));
+  assert.ok(res.droppedHeaders.includes("authorization"));
+
+  // Replayed raw body + replayed signature still verify cleanly!
+  const verified = verifyWebhookSignature({
+    provider: "github",
+    body: replayedReq.init.body,
+    secret: ghSecret,
+    signature: replayedReq.init.headers["x-hub-signature-256"]
+  });
+  assert.equal(verified.valid, true);
+
+  // Reject non-http(s) target URLs
+  await assert.rejects(
+    () => replayCapturedWebhook({ event: capturedEvent, targetUrl: "file:///etc/passwd", fetchImpl: mockFetch }),
+    /Unsupported URL protocol/
+  );
 });

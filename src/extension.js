@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const vscode = require("vscode");
 const {
+  WATCH_CLOUD_PRO_URL,
   WEBHOOK_PROVIDERS,
   validateExternalUrl,
   base64UrlEncode,
@@ -18,9 +19,22 @@ const {
   verifyJwtHs,
   generateWebhookSignature,
   verifyWebhookSignature,
-  sendSignedWebhook
+  sendSignedWebhook,
+  createWebhookBin,
+  fetchWebhookBinEvents,
+  deleteWebhookBin,
+  listProWebhookBins,
+  replayCapturedWebhook
 } = require("./core");
 const { renderWebviewHtml } = require("./webview");
+
+const STATE_KEYS = Object.freeze({
+  activeBin: "jwtWebhookDevkit.catcher.activeBin",
+  proApiKey: "jwtWebhookDevkit.catcher.proApiKey",
+  replayUrl: "jwtWebhookDevkit.catcher.replayUrl"
+});
+
+const DEFAULT_REPLAY_URL = "http://localhost:3000/webhook";
 
 function runEncodeOp(op, input) {
   switch (op) {
@@ -78,6 +92,35 @@ class JwtWebhookViewProvider {
     } else {
       this._pending.push(payload);
     }
+  }
+
+  _getCatcherState() {
+    const store = this._context && this._context.globalState;
+    const activeBin = store ? store.get(STATE_KEYS.activeBin, null) : null;
+    const proApiKey = store ? store.get(STATE_KEYS.proApiKey, "") : "";
+    const replayUrl = store ? store.get(STATE_KEYS.replayUrl, DEFAULT_REPLAY_URL) : DEFAULT_REPLAY_URL;
+    return {
+      activeBin: activeBin && activeBin.id ? activeBin : null,
+      proApiKey: typeof proApiKey === "string" ? proApiKey : "",
+      replayUrl: typeof replayUrl === "string" && replayUrl.trim() ? replayUrl : DEFAULT_REPLAY_URL
+    };
+  }
+
+  async _setStateValue(key, value) {
+    if (this._context && this._context.globalState) {
+      await this._context.globalState.update(key, value);
+    }
+  }
+
+  _postCatcherState() {
+    const state = this._getCatcherState();
+    this.postToWebview({
+      type: "catcherState",
+      activeBin: state.activeBin,
+      proApiKey: state.proApiKey,
+      replayUrl: state.replayUrl,
+      proUrl: WATCH_CLOUD_PRO_URL
+    });
   }
 
   async _handleMessage(msg) {
@@ -205,6 +248,227 @@ class JwtWebhookViewProvider {
 
     if (msg.type === "generateUuid") {
       this.postToWebview({ type: "uuidResult", uuid: generateUuidV4() });
+      return;
+    }
+
+    if (msg.type === "catcherInit") {
+      this._postCatcherState();
+      return;
+    }
+
+    if (msg.type === "catcherCreateBin") {
+      const usePro = Boolean(msg.usePro);
+      const state = this._getCatcherState();
+      const providedKey = typeof msg.apiKey === "string" ? msg.apiKey.trim() : "";
+      const apiKey = usePro ? (providedKey || state.proApiKey) : "";
+      try {
+        if (usePro && !apiKey) {
+          throw new Error("Paste your mcpw_... Pro API key first to create a permanent Pro bin.");
+        }
+        if (usePro && providedKey && providedKey !== state.proApiKey) {
+          await this._setStateValue(STATE_KEYS.proApiKey, providedKey);
+        }
+        const bin = await createWebhookBin({
+          apiKey: usePro ? apiKey : undefined,
+          name: usePro ? msg.name : undefined,
+          forwardUrl: usePro ? msg.forwardUrl : undefined
+        });
+        const persistedBin = {
+          id: bin.id,
+          secretToken: bin.secretToken,
+          hookUrl: bin.hookUrl,
+          name: bin.name,
+          forwardUrl: bin.forwardUrl,
+          isPro: bin.isPro,
+          maxEvents: bin.maxEvents,
+          expiresAt: bin.expiresAt
+        };
+        await this._setStateValue(STATE_KEYS.activeBin, persistedBin);
+        this.postToWebview({
+          type: "catcherBinCreated",
+          bin: persistedBin,
+          usePro
+        });
+      } catch (err) {
+        this.postToWebview({
+          type: "catcherError",
+          scope: usePro ? "pro" : "free",
+          error: err.message
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "catcherFetchEvents") {
+      const state = this._getCatcherState();
+      const active = state.activeBin;
+      const binId = msg.binId || (active && active.id);
+      const secretToken = msg.secretToken !== undefined ? msg.secretToken : (active && active.secretToken);
+      const apiKey = (active && active.isPro) || msg.usePro ? state.proApiKey : "";
+      try {
+        if (!binId) {
+          throw new Error("Create a webhook URL first before refreshing incoming requests.");
+        }
+        const data = await fetchWebhookBinEvents({
+          binId,
+          secretToken,
+          apiKey: apiKey || undefined
+        });
+        this.postToWebview({
+          type: "catcherEvents",
+          bin: data.bin || active,
+          events: data.events,
+          fetchedAt: new Date().toISOString()
+        });
+      } catch (err) {
+        this.postToWebview({
+          type: "catcherEventsError",
+          error: err.message
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "catcherDeleteBin") {
+      const state = this._getCatcherState();
+      const active = state.activeBin;
+      const binId = msg.binId || (active && active.id);
+      const secretToken = msg.secretToken !== undefined ? msg.secretToken : (active && active.secretToken);
+      const apiKey = msg.usePro || (active && active.isPro) ? state.proApiKey : "";
+      try {
+        if (!binId) {
+          throw new Error("No active webhook bin to delete.");
+        }
+        await deleteWebhookBin({
+          binId,
+          secretToken,
+          apiKey: apiKey || undefined
+        });
+        if (active && active.id === binId) {
+          await this._setStateValue(STATE_KEYS.activeBin, null);
+        }
+        this.postToWebview({
+          type: "catcherBinDeleted",
+          binId,
+          wasActive: Boolean(active && active.id === binId),
+          scope: msg.scope || "free"
+        });
+      } catch (err) {
+        this.postToWebview({
+          type: "catcherError",
+          scope: msg.scope || "free",
+          error: err.message
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "catcherReplayEvent") {
+      const targetUrl = String(msg.targetUrl || DEFAULT_REPLAY_URL).trim();
+      const eventKey = msg.eventKey !== undefined ? String(msg.eventKey) : (msg.event && msg.event.id !== undefined ? String(msg.event.id) : null);
+      try {
+        const safeTarget = validateExternalUrl(targetUrl);
+        await this._setStateValue(STATE_KEYS.replayUrl, safeTarget);
+        const data = await replayCapturedWebhook({
+          event: msg.event,
+          targetUrl: safeTarget
+        });
+        this.postToWebview({
+          type: "catcherReplayResult",
+          eventId: eventKey,
+          data
+        });
+      } catch (err) {
+        this.postToWebview({
+          type: "catcherReplayError",
+          eventId: eventKey,
+          error: err.message
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "catcherSaveProKey") {
+      const key = String(msg.apiKey || "").trim();
+      await this._setStateValue(STATE_KEYS.proApiKey, key);
+      this.postToWebview({
+        type: "catcherProKeySaved",
+        hasKey: Boolean(key),
+        apiKey: key
+      });
+      return;
+    }
+
+    if (msg.type === "catcherClearProKey") {
+      await this._setStateValue(STATE_KEYS.proApiKey, "");
+      this.postToWebview({
+        type: "catcherProKeySaved",
+        hasKey: false,
+        apiKey: ""
+      });
+      return;
+    }
+
+    if (msg.type === "catcherListProBins") {
+      const state = this._getCatcherState();
+      const providedKey = typeof msg.apiKey === "string" ? msg.apiKey.trim() : "";
+      const apiKey = providedKey || state.proApiKey;
+      try {
+        if (!apiKey) {
+          throw new Error("Enter your mcpw_... Pro API key to load permanent bins.");
+        }
+        if (providedKey && providedKey !== state.proApiKey) {
+          await this._setStateValue(STATE_KEYS.proApiKey, providedKey);
+        }
+        const data = await listProWebhookBins({ apiKey });
+        this.postToWebview({
+          type: "catcherProBins",
+          bins: data.bins
+        });
+      } catch (err) {
+        this.postToWebview({
+          type: "catcherProError",
+          error: err.message
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "catcherSelectBin") {
+      const bin = msg.bin;
+      if (bin && bin.id) {
+        const persistedBin = {
+          id: bin.id,
+          secretToken: bin.secretToken || "",
+          hookUrl: bin.hookUrl,
+          name: bin.name || null,
+          forwardUrl: bin.forwardUrl || null,
+          isPro: Boolean(bin.isPro),
+          maxEvents: bin.maxEvents ?? null,
+          expiresAt: bin.expiresAt || null
+        };
+        await this._setStateValue(STATE_KEYS.activeBin, persistedBin);
+        this.postToWebview({ type: "catcherBinSelected", bin: persistedBin });
+        const state = this._getCatcherState();
+        try {
+          const data = await fetchWebhookBinEvents({
+            binId: persistedBin.id,
+            secretToken: persistedBin.secretToken,
+            apiKey: persistedBin.isPro ? state.proApiKey : undefined
+          });
+          this.postToWebview({
+            type: "catcherEvents",
+            bin: data.bin || persistedBin,
+            events: data.events,
+            fetchedAt: new Date().toISOString()
+          });
+        } catch (err) {
+          this.postToWebview({
+            type: "catcherEventsError",
+            error: err.message
+          });
+        }
+      }
       return;
     }
 

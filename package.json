@@ -1,8 +1,8 @@
 {
   "name": "jwt-webhook-hmac-devkit",
   "displayName": "JWT, Webhook & HMAC Signature DevKit — Decode, Verify & Test",
-  "description": "Zero-dependency local JWT, Webhook & HMAC signature workbench for VS Code, Cursor & Windsurf: RFC 7519/7515 JWT decoder, expiry & security inspector, HS256/HS384/HS512 signer & verifier, GitHub/Stripe/Slack/Discord/Generic/Svix webhook signer & constant-time verifier, signed localhost/HTTPS webhook sender, and Base64URL/Timestamp/UUID utilities.",
-  "version": "1.0.0",
+  "description": "Zero-dependency JWT, Webhook & HMAC signature workbench for VS Code, Cursor & Windsurf: local RFC 7519/7515 JWT decoder & HS256/384/512 verifier, GitHub/Stripe/Slack/Discord/Svix webhook signer & verifier, signed localhost webhook sender, Base64URL/Timestamp/UUID utilities, plus Live Catcher for free public HTTPS webhook URLs with 1-click localhost replay.",
+  "version": "1.1.0",
   "publisher": "adityawirawan002",
   "license": "MIT",
   "author": {
@@ -43,7 +43,9 @@
     "base64url",
     "api-testing",
     "security",
-    "rest"
+    "rest",
+    "webhook-catcher",
+    "webhook-replay"
   ],
   "main": "./src/extension.js",
   "activationEvents": [

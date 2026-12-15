@@ -29,6 +29,12 @@ All cryptographic operations run 100% locally via Node.js built-in `node:crypto`
 - **Timestamp Inspector**: Convert Unix seconds, Unix milliseconds, or ISO-8601 strings to UTC ISO, RFC 2822, and relative time.
 - **UUID v4 Generator**: Cryptographic `crypto.randomUUID()` with one-click copy.
 
+### 5. Live Catcher — Free Public HTTPS Webhook URL & 1-Click Localhost Replay
+- **100% Free 24h Webhook URL (Zero Signup, Zero API Key)**: Create an instant public `https://monitor.monis.dpdns.org/hook/<id>` endpoint directly inside your sidebar (persisted in `globalState`).
+- **Live Request Inspector**: Refresh or toggle 5-second Auto-Poll to inspect captured HTTP methods, paths, query strings, raw headers, and formatted/raw JSON bodies.
+- **1-Click Replay to Localhost**: Replay any captured Stripe, GitHub, Slack, Discord, or Svix webhook straight to `http://localhost:3000/webhook` (or any editable dev server URL) while preserving exact raw body bytes and webhook signature headers (`content-type`, `x-hub-signature-256`, `stripe-signature`, `x-slack-signature`, `svix-*`, `webhook-*`).
+- **Optional Pro Permanent Bins (`$5/30d` USDC, zero signup/KYC)**: Paste an `mcpw_...` key from [MCP Watch Cloud Pro](https://monitor.monis.dpdns.org/#pro) to manage 7-day permanent bins (up to 200 events + optional Discord/Slack forwarding URL).
+
 ## Commands & Context Menu
 
 - `JWT & Webhook DevKit: Open Sidebar` (`jwtWebhookDevkit.open`)
