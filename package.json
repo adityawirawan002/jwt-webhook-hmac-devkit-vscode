@@ -1,0 +1,119 @@
+{
+  "name": "jwt-webhook-hmac-devkit",
+  "displayName": "JWT, Webhook & HMAC Signature DevKit — Decode, Verify & Test",
+  "description": "Zero-dependency local JWT, Webhook & HMAC signature workbench for VS Code, Cursor & Windsurf: RFC 7519/7515 JWT decoder, expiry & security inspector, HS256/HS384/HS512 signer & verifier, GitHub/Stripe/Slack/Discord/Generic/Svix webhook signer & constant-time verifier, signed localhost/HTTPS webhook sender, and Base64URL/Timestamp/UUID utilities.",
+  "version": "1.0.0",
+  "publisher": "adityawirawan002",
+  "license": "MIT",
+  "author": {
+    "name": "adityawirawan002"
+  },
+  "homepage": "https://monis.dpdns.org",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/adityawirawan002/jwt-webhook-hmac-devkit-vscode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/adityawirawan002/jwt-webhook-hmac-devkit-vscode/issues"
+  },
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0b131e",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Debuggers",
+    "Testing",
+    "Formatters"
+  ],
+  "keywords": [
+    "jwt",
+    "webhook",
+    "hmac",
+    "oauth",
+    "oidc",
+    "stripe",
+    "github",
+    "signature",
+    "sha256",
+    "base64url",
+    "api-testing",
+    "security",
+    "rest"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onView:jwtWebhookDevkit.sidebarView",
+    "onCommand:jwtWebhookDevkit.open",
+    "onCommand:jwtWebhookDevkit.decodeJwtSelection",
+    "onCommand:jwtWebhookDevkit.generateHmacSelection",
+    "onCommand:jwtWebhookDevkit.verifyWebhookSelection"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "jwt-webhook-devkit",
+          "title": "JWT & Webhook DevKit",
+          "icon": "media/sidebar-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "jwt-webhook-devkit": [
+        {
+          "type": "webview",
+          "id": "jwtWebhookDevkit.sidebarView",
+          "name": "JWT & Webhook DevKit"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "jwtWebhookDevkit.open",
+        "title": "JWT & Webhook DevKit: Open Sidebar"
+      },
+      {
+        "command": "jwtWebhookDevkit.decodeJwtSelection",
+        "title": "JWT & Webhook DevKit: Decode JWT Selection"
+      },
+      {
+        "command": "jwtWebhookDevkit.generateHmacSelection",
+        "title": "JWT & Webhook DevKit: Generate HMAC / Webhook Signature"
+      },
+      {
+        "command": "jwtWebhookDevkit.verifyWebhookSelection",
+        "title": "JWT & Webhook DevKit: Verify Webhook Signature"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "jwtWebhookDevkit.decodeJwtSelection",
+          "when": "editorHasSelection",
+          "group": "jwtWebhookDevkit@1"
+        },
+        {
+          "command": "jwtWebhookDevkit.generateHmacSelection",
+          "when": "editorHasSelection",
+          "group": "jwtWebhookDevkit@2"
+        },
+        {
+          "command": "jwtWebhookDevkit.verifyWebhookSelection",
+          "when": "editorHasSelection",
+          "group": "jwtWebhookDevkit@3"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test test/core.test.js",
+    "icon": "node scripts/generate-icon.mjs",
+    "pack:vsix": "node scripts/pack-vsix.mjs",
+    "build": "node scripts/generate-icon.mjs && node scripts/pack-vsix.mjs"
+  }
+}

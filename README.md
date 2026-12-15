@@ -1,0 +1,53 @@
+# JWT, Webhook & HMAC Signature DevKit
+
+Zero-dependency local workbench for inspecting JWTs, generating and verifying production webhook signatures, and testing signed webhook endpoints directly inside **VS Code, Cursor, and Windsurf**.
+
+All cryptographic operations run 100% locally via Node.js built-in `node:crypto` with constant-time `crypto.timingSafeEqual` verification—your secrets and tokens never leave your machine unless you explicitly send a test webhook to an endpoint you choose.
+
+## Features
+
+### 1. JWT Decode, Security Audit & HS256 / HS384 / HS512 Signer + Verifier
+- **Instant Decoding**: Paste a raw JWT or `Bearer <token>` header to inspect formatted Header & Payload JSON.
+- **Expiry & Time Claim Inspector**: Human-readable UTC ISO-8601 timestamps and relative deltas for `iat`, `nbf`, and `exp` with clear `ACTIVE` / `EXPIRED` / `NOT YET VALID` / `NO EXP` status badges.
+- **Security Footgun Checks**: Automatically flags `alg: "none"`, missing `alg`, empty signatures, missing `exp`, expired tokens, and distinguishes symmetric (`HS*`) vs asymmetric (`RS*`/`ES*`/`PS*`/`EdDSA`) algorithms.
+- **RFC 7515 HMAC Sign & Verify**: Sign and verify `HS256`, `HS384`, and `HS512` tokens locally using `crypto.createHmac` and constant-time comparison.
+
+### 2. Webhook Signature Generator & Constant-Time Verifier (5 Production Formats)
+- **GitHub**: `X-Hub-Signature-256: sha256=<hex>`
+- **Stripe**: `Stripe-Signature: t=<unix_ts>,v1=<hex>` (supports multi-`v1` key rotation & replay window checks)
+- **Slack**: `X-Slack-Signature: v0=<hex>` + `X-Slack-Request-Timestamp` (with replay window checks)
+- **Discord / Generic HMAC**: Configurable `SHA-256` / `SHA-512`, `hex` / `base64`, custom header name, and optional prefix
+- **Svix / Standard Webhooks**: `webhook-id`, `webhook-timestamp`, and `webhook-signature: v1,<base64>` (supports `whsec_` Base64 secrets and multi-signature headers)
+- One-click copy for individual signatures, full headers, and ready-to-run `curl` snippets.
+
+### 3. Send Signed Test Webhook
+- Sign and send `POST` / `PUT` / `PATCH` JSON payloads directly to `http://localhost:...` or `https://...` webhook receivers.
+- Inspect HTTP status, round-trip latency (`ms`), sent signature headers, response headers, and response body preview.
+
+### 4. Encode & Time Quick Utilities
+- **Base64URL**, **Base64**, and **URL** encode / decode.
+- **Timestamp Inspector**: Convert Unix seconds, Unix milliseconds, or ISO-8601 strings to UTC ISO, RFC 2822, and relative time.
+- **UUID v4 Generator**: Cryptographic `crypto.randomUUID()` with one-click copy.
+
+## Commands & Context Menu
+
+- `JWT & Webhook DevKit: Open Sidebar` (`jwtWebhookDevkit.open`)
+- `JWT & Webhook DevKit: Decode JWT Selection` (`jwtWebhookDevkit.decodeJwtSelection`)
+- `JWT & Webhook DevKit: Generate HMAC / Webhook Signature` (`jwtWebhookDevkit.generateHmacSelection`)
+- `JWT & Webhook DevKit: Verify Webhook Signature` (`jwtWebhookDevkit.verifyWebhookSelection`)
+
+Highlight any JWT or webhook payload in the editor and right-click to decode, sign, or verify in one step.
+
+## Security & Privacy
+- **Zero runtime npm dependencies** — built purely on Node.js standard library (`node:crypto`).
+- **Strict `nonce` Content Security Policy** and safe DOM construction (no unsafe `innerHTML`) in the sidebar webview.
+- **Constant-time signature verification** via `crypto.timingSafeEqual`.
+- **No telemetry, no tracking, no modals or nags.**
+
+## Companion Tools (Optional)
+- [MCP Watch Cloud](https://monitor.monis.dpdns.org) — Uptime & endpoint monitoring
+- [MoniTools](https://tools.monis.dpdns.org) — Browser-based developer utilities
+
+## License
+
+MIT
