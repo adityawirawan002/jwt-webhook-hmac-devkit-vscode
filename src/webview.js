@@ -51,10 +51,10 @@ function renderWebviewHtml(webview) {
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${cspSource} data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src ${cspSource} data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>JWT, Webhook &amp; HMAC Signature DevKit</title>
-  <style>
+  <style nonce="${nonce}">
     :root {
       --accent: #10b981;
       --accent-2: #06b6d4;
@@ -401,6 +401,56 @@ function renderWebviewHtml(webview) {
       cursor: pointer;
       text-decoration: underline;
     }
+    .flex-end { display: flex; align-items: flex-end; }
+    .w-full { width: 100%; }
+    .w-method { width: 76px; }
+    .mt-8 { margin-top: 8px; }
+    .checkout-details {
+      margin-top: 8px;
+      margin-bottom: 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 8px;
+      background: var(--input-bg);
+    }
+    .checkout-summary {
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      list-style: none;
+    }
+    .checkout-body { margin-top: 8px; }
+    .quote-box {
+      margin-top: 8px;
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      padding: 7px 8px;
+      background: var(--accent-soft);
+    }
+    .quote-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .quote-amount {
+      font-family: var(--mono);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+    .quote-addr {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      word-break: break-all;
+      margin-top: 3px;
+    }
+    .quote-note {
+      font-size: 10.5px;
+      color: var(--muted);
+      margin: 5px 0 6px;
+    }
   </style>
 </head>
 <body>
@@ -553,8 +603,8 @@ function renderWebviewHtml(webview) {
           <label for="wh-verify-tol">Replay Tolerance (sec, 0=off)</label>
           <input id="wh-verify-tol" type="number" value="300" min="0" />
         </div>
-        <div style="display:flex;align-items:flex-end;">
-          <button class="btn btn-primary" style="width:100%;" id="btn-wh-verify">Verify Signature</button>
+        <div class="flex-end">
+          <button class="btn btn-primary w-full" id="btn-wh-verify">Verify Signature</button>
         </div>
       </div>
       <div id="wh-verify-result"></div>
@@ -566,7 +616,7 @@ function renderWebviewHtml(webview) {
     <div class="card">
       <div class="card-title"><span>Send Signed Test Webhook</span></div>
       <div class="row">
-        <div style="width:76px;">
+        <div class="w-method">
           <label for="send-method">Method</label>
           <select id="send-method">
             <option value="POST">POST</option>
@@ -666,7 +716,7 @@ function renderWebviewHtml(webview) {
         <button class="btn" id="btn-catcher-poll" type="button">Start Auto-Poll (5s)</button>
       </div>
       <div id="catcher-events-status"></div>
-      <div id="catcher-events-list" class="muted" style="margin-top:8px;">
+      <div id="catcher-events-list" class="muted mt-8">
         Create a free 24h webhook URL above (or select a Pro bin below) to start inspecting incoming webhooks.
       </div>
     </div>
@@ -674,10 +724,10 @@ function renderWebviewHtml(webview) {
     <div class="card">
       <div class="card-title">
         <span>Optional Pro Permanent Bins</span>
-        <span class="pill pill-info">$5/30d · No KYC</span>
+        <span class="pill pill-info">$2/7d · $5/30d · No KYC</span>
       </div>
       <div class="muted">
-        Optional upgrade via MCP Watch Cloud ($5/30d USDC, zero signup/KYC): 7-day permanent bins, up to 200 events, and optional Discord/Slack forwarding.
+        Optional upgrade via MCP Watch Cloud ($2/7d, $5/30d, or $12/90d USDC, zero signup/KYC): 7-day permanent bins, up to 200 events, and optional Discord/Slack forwarding.
       </div>
       <label for="catcher-pro-key">MCP Watch Cloud API Key (mcpw_...)</label>
       <input id="catcher-pro-key" type="password" placeholder="mcpw_..." />
@@ -685,8 +735,60 @@ function renderWebviewHtml(webview) {
         <button class="btn" id="btn-catcher-save-key" type="button">Save Key</button>
         <button class="btn" id="btn-catcher-list-pro" type="button">Load Pro Bins</button>
         <button class="btn" id="btn-catcher-clear-key" type="button">Clear Key</button>
-        <button class="btn" id="btn-catcher-open-pro" type="button">Get Pro ($5/30d)</button>
+        <button class="btn" id="btn-catcher-open-pro" type="button">Open Web Checkout</button>
       </div>
+      <div id="pro-active-badge" class="hidden"></div>
+      <details id="pro-checkout-details" class="checkout-details">
+        <summary class="checkout-summary">Get Pro Key ($2/7d · $5/30d · $12/90d USDC) — In-IDE 2-Step Checkout</summary>
+        <div class="checkout-body">
+          <div class="grid-2">
+            <div>
+              <label for="pro-checkout-chain">Chain</label>
+              <select id="pro-checkout-chain">
+                <option value="base">Base USDC</option>
+                <option value="arbitrum">Arbitrum USDC</option>
+                <option value="solana">Solana USDC</option>
+              </select>
+            </div>
+            <div>
+              <label for="pro-checkout-plan">Plan</label>
+              <select id="pro-checkout-plan">
+                <option value="7d">$2 / 7d Sprint</option>
+                <option value="30d" selected>$5 / 30d Pro</option>
+                <option value="90d">$12 / 90d Pro</option>
+              </select>
+            </div>
+          </div>
+          <label for="pro-checkout-payer">Optional Sender Wallet Address</label>
+          <input id="pro-checkout-payer" type="text" placeholder="Optional 0x... (Base/Arbitrum) or Base58 (Solana)" />
+          <div class="actions">
+            <button class="btn btn-primary" id="btn-pro-quote" type="button">1. Generate Exact USDC Amount</button>
+            <button class="btn btn-xs hidden" id="btn-pro-clear-quote" type="button">New Quote</button>
+          </div>
+          <div id="pro-quote-status"></div>
+          <div id="pro-quote-box" class="quote-box hidden">
+            <div class="quote-row">
+              <span class="quote-amount" id="pro-quote-amount"></span>
+              <button class="btn btn-xs" id="btn-pro-copy-amount" type="button">Copy Amount</button>
+            </div>
+            <div class="quote-row mt-8">
+              <span class="muted" id="pro-quote-chain-label">Receiver Address</span>
+              <button class="btn btn-xs" id="btn-pro-copy-receiver" type="button">Copy Receiver</button>
+            </div>
+            <div class="quote-addr" id="pro-quote-receiver"></div>
+            <div class="quote-note" id="pro-quote-expiry">Send the exact 6-decimal amount to cryptographically bind your session.</div>
+            <div class="actions mt-8">
+              <button class="btn btn-primary" id="btn-pro-pay-wallet" type="button">Pay Exact USDC in Browser Wallet →</button>
+            </div>
+            <label for="pro-checkout-tx">Transaction Hash / Signature</label>
+            <input id="pro-checkout-tx" type="text" placeholder="0x... (Base/Arbitrum txHash) or Solana signature" />
+            <div class="actions">
+              <button class="btn btn-primary" id="btn-pro-activate" type="button">2. Verify &amp; Auto-Activate Key</button>
+            </div>
+            <div id="pro-activate-status"></div>
+          </div>
+        </div>
+      </details>
       <label for="catcher-pro-name">Pro Bin Name (optional)</label>
       <input id="catcher-pro-name" type="text" placeholder="stripe-dev-hooks" />
       <label for="catcher-pro-forward">Discord / Slack Forwarding URL (optional)</label>
@@ -705,6 +807,16 @@ function renderWebviewHtml(webview) {
       <button class="link-btn" id="link-mcp-watch">MCP Watch Cloud</button>
       <span>·</span>
       <button class="link-btn" id="link-moni-tools">MoniTools</button>
+      <span>·</span>
+      <button class="link-btn" id="link-sharp-perps">Sharp Perps</button>
+      <span>·</span>
+      <button class="link-btn" id="link-copy-whales">Copy Whales</button>
+      <span>·</span>
+      <button class="link-btn" id="link-moni-swap">Rug-Shield</button>
+      <span>·</span>
+      <button class="link-btn" id="link-agent-route">AgentRoute</button>
+      <span>·</span>
+      <button class="link-btn" id="link-hf">HF Spaces</button>
     </div>
   </footer>
 
@@ -936,12 +1048,65 @@ function renderWebviewHtml(webview) {
       $("link-moni-tools").addEventListener("click", () => {
         vscode.postMessage({ type: "openExternal", url: LINKS.moniTools });
       });
+      $("link-sharp-perps").addEventListener("click", () => {
+        vscode.postMessage({ type: "openExternal", url: LINKS.sharpPerps });
+      });
+      $("link-copy-whales").addEventListener("click", () => {
+        vscode.postMessage({ type: "openExternal", url: LINKS.sharpCopyWhales });
+      });
+      $("link-moni-swap").addEventListener("click", () => {
+        vscode.postMessage({ type: "openExternal", url: LINKS.moniSwap });
+      });
+      $("link-agent-route").addEventListener("click", () => {
+        vscode.postMessage({ type: "openExternal", url: LINKS.agentRoute });
+      });
+      $("link-hf").addEventListener("click", () => {
+        vscode.postMessage({ type: "openExternal", url: LINKS.huggingface });
+      });
 
       // Live Catcher state & controls (Tab 5)
       let catcherActiveBin = null;
       let catcherEvents = [];
       let catcherPollTimer = null;
       let catcherReplayResults = Object.create(null);
+      let proPendingCheckout = null;
+
+      function renderProActiveBadge(status) {
+        const box = $("pro-active-badge");
+        if (!box) return;
+        box.replaceChildren();
+        if (!status || !status.active) {
+          box.classList.add("hidden");
+          return;
+        }
+        const plan = String(status.plan || "Pro");
+        const chain = String(status.chain || "usdc");
+        const days = Number.isFinite(Number(status.daysRemaining)) ? Number(status.daysRemaining) : 0;
+        renderAlert(box, "ok", "Pro Active: " + plan + " (" + chain + ") — " + days + "d left");
+        box.classList.remove("hidden");
+      }
+
+      function renderProPendingCheckout(intent) {
+        proPendingCheckout = intent || null;
+        const box = $("pro-quote-box");
+        const clearBtn = $("btn-pro-clear-quote");
+        if (!intent) {
+          box.classList.add("hidden");
+          clearBtn.classList.add("hidden");
+          return;
+        }
+        $("pro-checkout-chain").value = intent.chain || "base";
+        $("pro-checkout-plan").value = intent.plan || "30d";
+        $("pro-quote-amount").textContent = String(intent.exactAmountUsdc || "") + " USDC";
+        const chainName = intent.chain === "solana" ? "Solana" : intent.chain === "arbitrum" ? "Arbitrum" : "Base";
+        $("pro-quote-chain-label").textContent = chainName + " USDC Receiver";
+        $("pro-quote-receiver").textContent = String(intent.receiver || "");
+        const expText = intent.expiresAt ? " Expires " + String(intent.expiresAt).slice(11, 19) + " UTC." : "";
+        $("pro-quote-expiry").textContent = "Send the exact 6-decimal amount to cryptographically bind your session." + expText;
+        box.classList.remove("hidden");
+        clearBtn.classList.remove("hidden");
+        $("pro-checkout-details").open = true;
+      }
 
       function stopCatcherPolling() {
         if (catcherPollTimer !== null) {
@@ -1300,6 +1465,67 @@ function renderWebviewHtml(webview) {
         vscode.postMessage({ type: "openExternal", url: WATCH_CLOUD_PRO_URL });
       });
 
+      $("btn-pro-quote").addEventListener("click", () => {
+        $("btn-pro-quote").disabled = true;
+        renderAlert($("pro-quote-status"), "info", "Generating bound 6-decimal USDC quote...");
+        vscode.postMessage({
+          type: "proCheckout",
+          chain: $("pro-checkout-chain").value,
+          plan: $("pro-checkout-plan").value,
+          payerAddress: $("pro-checkout-payer").value.trim()
+        });
+      });
+
+      $("btn-pro-clear-quote").addEventListener("click", () => {
+        $("pro-checkout-tx").value = "";
+        $("pro-quote-status").replaceChildren();
+        $("pro-activate-status").replaceChildren();
+        renderProPendingCheckout(null);
+        vscode.postMessage({ type: "proClearCheckout" });
+      });
+
+      $("btn-pro-copy-amount").addEventListener("click", () => {
+        if (proPendingCheckout && proPendingCheckout.exactAmountUsdc) {
+          vscode.postMessage({ type: "copyText", text: String(proPendingCheckout.exactAmountUsdc) });
+        }
+      });
+
+      $("btn-pro-pay-wallet").addEventListener("click", () => {
+        const c = proPendingCheckout;
+        if (!c || !c.receiver) return;
+        const micros = c.exactAmountMicros || Math.round(Number(c.exactAmountUsdc || 0) * 1e6);
+        const qs = new URLSearchParams({
+          payChain: String(c.chain || "base"),
+          payMicros: String(micros),
+          payTo: String(c.receiver),
+          payAmount: String(c.exactAmountUsdc || ""),
+          payPlan: String(c.plan || "30d"),
+          payIntent: String(c.intentId || "ide_handoff")
+        });
+        vscode.postMessage({ type: "openExternal", url: "https://monitor.monis.dpdns.org/?" + qs.toString() });
+      });
+
+      $("btn-pro-copy-receiver").addEventListener("click", () => {
+        if (proPendingCheckout && proPendingCheckout.receiver) {
+          vscode.postMessage({ type: "copyText", text: String(proPendingCheckout.receiver) });
+        }
+      });
+
+      $("btn-pro-activate").addEventListener("click", () => {
+        const txHash = $("pro-checkout-tx").value.trim();
+        if (!txHash) {
+          renderAlert($("pro-activate-status"), "critical", "Paste your on-chain txHash / transaction signature.");
+          return;
+        }
+        $("btn-pro-activate").disabled = true;
+        renderAlert($("pro-activate-status"), "info", "Verifying on-chain USDC transfer...");
+        vscode.postMessage({
+          type: "proActivate",
+          intentId: proPendingCheckout ? proPendingCheckout.intentId : "",
+          txHash
+        });
+      });
+
       function renderJwtDecoded(decoded, verifyData) {
         const root = $("jwt-result");
         const frag = document.createDocumentFragment();
@@ -1652,6 +1878,7 @@ function renderWebviewHtml(webview) {
           if (typeof msg.replayUrl === "string" && msg.replayUrl) {
             $("catcher-replay-url").value = msg.replayUrl;
           }
+          renderProPendingCheckout(msg.pendingCheckout || null);
           renderActiveCatcherBin();
           renderCatcherEvents(catcherEvents);
           return;
@@ -1724,11 +1951,22 @@ function renderWebviewHtml(webview) {
           return;
         }
         if (msg.type === "catcherProKeySaved") {
+          if (!msg.hasKey) {
+            renderProActiveBadge(null);
+          }
           renderAlert(
             $("catcher-pro-status"),
             msg.hasKey ? "ok" : "info",
             msg.hasKey ? "Pro API key saved locally in VS Code globalState." : "Pro API key cleared."
           );
+          return;
+        }
+        if (msg.type === "proStatusResult") {
+          if (msg.data && msg.data.active) {
+            renderProActiveBadge(msg.data);
+          } else {
+            renderProActiveBadge(null);
+          }
           return;
         }
         if (msg.type === "catcherProBins") {
@@ -1738,6 +1976,39 @@ function renderWebviewHtml(webview) {
         }
         if (msg.type === "catcherProError") {
           renderAlert($("catcher-pro-status"), "critical", msg.error);
+          return;
+        }
+        if (msg.type === "proCheckoutResult") {
+          $("btn-pro-quote").disabled = false;
+          if (msg.error) {
+            renderAlert($("pro-quote-status"), "critical", msg.error);
+            return;
+          }
+          renderAlert($("pro-quote-status"), "ok", "Exact quote bound & saved locally.");
+          renderProPendingCheckout(msg.data);
+          return;
+        }
+        if (msg.type === "proCheckoutCleared") {
+          renderProPendingCheckout(null);
+          return;
+        }
+        if (msg.type === "proActivateResult") {
+          $("btn-pro-activate").disabled = false;
+          if (msg.error) {
+            renderAlert($("pro-activate-status"), "critical", msg.error);
+            return;
+          }
+          const act = msg.activated || {};
+          if (act.apiKey) {
+            $("catcher-pro-key").value = act.apiKey;
+          }
+          $("pro-checkout-tx").value = "";
+          renderProPendingCheckout(null);
+          $("pro-checkout-details").open = false;
+          renderAlert($("catcher-pro-status"), "ok", "Pro key activated & saved (" + (act.plan || "Pro") + ")!");
+          if (Array.isArray(msg.bins)) {
+            renderProBinsList(msg.bins);
+          }
           return;
         }
         if (msg.type === "catcherError") {

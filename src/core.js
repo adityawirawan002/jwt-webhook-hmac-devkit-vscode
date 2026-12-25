@@ -9,6 +9,11 @@ const LINKS = Object.freeze({
   mcpWatchCloud: WATCH_CLOUD_BASE_URL,
   mcpWatchPro: WATCH_CLOUD_PRO_URL,
   moniTools: "https://tools.monis.dpdns.org",
+  sharpPerps: "https://sharp.monis.dpdns.org/perps",
+  sharpCopyWhales: "https://sharp.monis.dpdns.org/copy-whales",
+  moniSwap: "https://swap.monis.dpdns.org",
+  agentRoute: "https://route.monis.dpdns.org",
+  huggingface: "https://huggingface.co/Moni73",
   homepage: "https://monis.dpdns.org"
 });
 
@@ -1030,6 +1035,9 @@ const REPLAY_ALLOWED_METHODS = new Set([
   "OPTIONS"
 ]);
 
+const PRO_CHECKOUT_CHAINS = new Set(["base", "arbitrum", "solana"]);
+const PRO_CHECKOUT_PLANS = new Set(["7d", "30d", "90d"]);
+
 function normalizeWatchBaseUrl(baseUrl) {
   return validateExternalUrl(baseUrl || WATCH_CLOUD_BASE_URL).replace(/\/+$/, "");
 }
@@ -1336,6 +1344,89 @@ async function listProWebhookBins(options = {}) {
   };
 }
 
+async function createProCheckout({ baseUrl, chain, plan = "30d", payerAddress, fetchImpl, timeoutMs } = {}) {
+  const cleanChain = String(chain || "").trim().toLowerCase();
+  if (!PRO_CHECKOUT_CHAINS.has(cleanChain)) {
+    throw new Error('Chain must be "base", "arbitrum", or "solana".');
+  }
+  const cleanPlan = String(plan || "30d").trim().toLowerCase();
+  if (!PRO_CHECKOUT_PLANS.has(cleanPlan)) {
+    throw new Error('Plan must be "7d", "30d", or "90d".');
+  }
+  const body = { chain: cleanChain, plan: cleanPlan };
+  const cleanPayer = String(payerAddress || "").trim();
+  if (cleanPayer) {
+    if ((cleanChain === "base" || cleanChain === "arbitrum") && !/^0x[0-9a-fA-F]{40}$/.test(cleanPayer)) {
+      throw new Error("Wallet address must be a 42-character 0x... EVM address.");
+    }
+    if (cleanChain === "solana" && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cleanPayer)) {
+      throw new Error("Solana wallet address must be a valid Base58 public key.");
+    }
+    body.payerAddress = cleanPayer;
+  }
+  const apiBase = normalizeWatchBaseUrl(baseUrl);
+  return fetchWatchJson(
+    `${apiBase}/api/pro/checkout`,
+    {
+      method: "POST",
+      headers: {
+        "accept": "application/json",
+        "content-type": "application/json"
+      },
+      body: JSON.stringify(body)
+    },
+    { fetchImpl, timeoutMs }
+  );
+}
+
+async function activateProCheckout({ baseUrl, intentId, claimSecret, txHash, fetchImpl, timeoutMs } = {}) {
+  const cleanIntentId = String(intentId || "").trim();
+  const cleanClaimSecret = String(claimSecret || "").trim();
+  const cleanTxHash = String(txHash || "").trim();
+  if (!cleanIntentId || !cleanClaimSecret) {
+    throw new Error("Generate an exact USDC quote (Step 1) before activating.");
+  }
+  if (!cleanTxHash) {
+    throw new Error("Paste your on-chain txHash / transaction signature.");
+  }
+  const apiBase = normalizeWatchBaseUrl(baseUrl);
+  return fetchWatchJson(
+    `${apiBase}/api/pro/activate`,
+    {
+      method: "POST",
+      headers: {
+        "accept": "application/json",
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({
+        intentId: cleanIntentId,
+        claimSecret: cleanClaimSecret,
+        txHash: cleanTxHash
+      })
+    },
+    { fetchImpl, timeoutMs }
+  );
+}
+
+async function getProStatus({ baseUrl, apiKey, fetchImpl, timeoutMs } = {}) {
+  const cleanKey = String(apiKey || "").trim();
+  if (!cleanKey) {
+    throw new Error("A Pro API key (mcpw_...) is required to check Pro status.");
+  }
+  const apiBase = normalizeWatchBaseUrl(baseUrl);
+  return fetchWatchJson(
+    `${apiBase}/api/pro/status`,
+    {
+      method: "GET",
+      headers: {
+        "accept": "application/json",
+        "authorization": `Bearer ${cleanKey}`
+      }
+    },
+    { fetchImpl, timeoutMs }
+  );
+}
+
 async function replayCapturedWebhook(options = {}) {
   const event = options.event;
   if (!event || typeof event !== "object") {
@@ -1461,5 +1552,8 @@ module.exports = {
   fetchWebhookBinEvents,
   deleteWebhookBin,
   listProWebhookBins,
+  createProCheckout,
+  activateProCheckout,
+  getProStatus,
   replayCapturedWebhook
 };

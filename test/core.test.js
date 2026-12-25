@@ -31,6 +31,9 @@ const {
   fetchWebhookBinEvents,
   deleteWebhookBin,
   listProWebhookBins,
+  createProCheckout,
+  activateProCheckout,
+  getProStatus,
   replayCapturedWebhook
 } = require("../src/core");
 const { renderWebviewHtml } = require("../src/webview");
@@ -503,6 +506,7 @@ test("Webview renders strict nonce CSP, unique nonces, 5 tabs including Live Cat
   assert.notEqual(cspMatch1[1], cspMatch2[1], "Each render must generate a fresh nonce");
 
   assert.ok(html1.includes("default-src 'none'"), "CSP must deny default-src");
+  assert.ok(html1.includes(`style-src 'nonce-${cspMatch1[1]}'`), "CSP must enforce style-src nonce");
   assert.ok(html1.includes(`<script nonce="${cspMatch1[1]}">`), "Script tag must match CSP nonce");
   assert.ok(!html1.includes("unsafe-eval"), "CSP must never allow unsafe-eval");
 
@@ -516,6 +520,8 @@ test("Webview renders strict nonce CSP, unique nonces, 5 tabs including Live Cat
   assert.ok(html1.includes("Free + Pro"));
   assert.ok(html1.includes("Create Free 24h Webhook URL"));
   assert.ok(html1.includes("https://monitor.monis.dpdns.org/#pro"));
+  assert.ok(html1.includes("1. Generate Exact USDC Amount"));
+  assert.ok(html1.includes("2. Verify &amp; Auto-Activate Key"));
 
   // Subtle optional companion links present
   assert.ok(html1.includes("https://monitor.monis.dpdns.org"));
@@ -529,6 +535,7 @@ test("Webview renders strict nonce CSP, unique nonces, 5 tabs including Live Cat
   assert.equal(/\beval\s*\(/.test(webviewSrc), false, "src/webview.js must not call eval()");
   const htmlWithoutScript = html1.replace(/<script[\s\S]*?<\/script>/g, "");
   assert.equal(/\son[a-z]+\s*=/i.test(htmlWithoutScript), false, "HTML must not contain inline on*= event handlers");
+  assert.equal(/\sstyle\s*=/i.test(htmlWithoutScript), false, "HTML must not contain inline style= attributes");
 
   // Inline webview script parses cleanly as valid JS
   const scriptMatch = html1.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/);
@@ -540,7 +547,7 @@ test("package.json declares zero runtime dependencies and exact publisher/comman
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
   assert.equal(pkg.name, "jwt-webhook-hmac-devkit");
   assert.equal(pkg.publisher, "adityawirawan002");
-  assert.equal(pkg.version, "1.1.0");
+  assert.equal(pkg.version, "1.2.3");
   assert.equal(pkg.license, "MIT");
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -838,4 +845,159 @@ test("replayCapturedWebhook preserves exact raw body and webhook signature heade
     () => replayCapturedWebhook({ event: capturedEvent, targetUrl: "file:///etc/passwd", fetchImpl: mockFetch }),
     /Unsupported URL protocol/
   );
+});
+
+test("In-IDE 2-step Pro checkout helpers validate inputs and call /api/pro/checkout + /api/pro/activate", async () => {
+  await assert.rejects(() => createProCheckout({ chain: "polygon", plan: "30d" }), /base.*solana/i);
+  await assert.rejects(() => createProCheckout({ chain: "solana", plan: "14d" }), /7d.*30d.*90d/i);
+  await assert.rejects(() => activateProCheckout({ intentId: "", claimSecret: "", txHash: "5sig" }), /Step 1/i);
+
+  const calls = [];
+  const mockFetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method, body: JSON.parse(init.body) });
+    if (String(url).endsWith("/api/pro/checkout")) {
+      return {
+        ok: true,
+        status: 201,
+        statusText: "Created",
+        async text() {
+          return JSON.stringify({
+            ok: true,
+            intentId: "chk_sol_1",
+            claimSecret: "sec_sol_xyz",
+            chain: "solana",
+            plan: "30d",
+            receiver: "So11111111111111111111111111111111111111112",
+            usdcContract: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            exactAmountMicros: "5001234",
+            exactAmountUsdc: "5.001234",
+            payerAddress: null,
+            createdAt: "2026-12-15T12:00:00.000Z",
+            expiresAt: "2026-12-15T12:30:00.000Z",
+            expiresAtUnix: 1797337800
+          });
+        }
+      };
+    }
+    if (String(url).endsWith("/api/pro/activate")) {
+      return {
+        ok: true,
+        status: 201,
+        statusText: "Created",
+        async text() {
+          return JSON.stringify({
+            ok: true,
+            apiKey: "mcpw_solkey9876543210",
+            plan: "30d",
+            chain: "solana",
+            txHash: "5SolSigDemo11111111111111111111111111111111",
+            intentId: "chk_sol_1",
+            amountUsdc: "5.001234",
+            exactAmountMicros: "5001234",
+            expiresAt: "2027-01-14T12:00:00.000Z",
+            expiresAtUnix: 1799928000,
+            maxMonitors: 15
+          });
+        }
+      };
+    }
+    return { ok: false, status: 404, statusText: "Not Found", async text() { return "{}"; } };
+  };
+
+  const quote = await createProCheckout({ chain: "solana", plan: "30d", fetchImpl: mockFetch });
+  assert.equal(quote.exactAmountUsdc, "5.001234");
+  assert.equal(calls[0].url, "https://monitor.monis.dpdns.org/api/pro/checkout");
+
+  const act = await activateProCheckout({
+    intentId: quote.intentId,
+    claimSecret: quote.claimSecret,
+    txHash: "5SolSigDemo11111111111111111111111111111111",
+    fetchImpl: mockFetch
+  });
+  assert.equal(act.ok, true);
+  assert.equal(act.apiKey, "mcpw_solkey9876543210");
+  assert.equal(calls[1].url, "https://monitor.monis.dpdns.org/api/pro/activate");
+});
+
+test("createProCheckout supports arbitrum and getProStatus calls GET /api/pro/status", async () => {
+  const calls = [];
+  const mockFetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : null });
+    if (String(url).endsWith("/api/pro/checkout")) {
+      return {
+        ok: true,
+        status: 201,
+        statusText: "Created",
+        async text() {
+          return JSON.stringify({
+            ok: true,
+            intentId: "chk_arb_2",
+            claimSecret: "sec_arb_2",
+            chain: "arbitrum",
+            plan: "30d",
+            receiver: "0x01407d4879c916aB865B9405a6cbBe98a21117E5",
+            usdcContract: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            exactAmountMicros: "5002345",
+            exactAmountUsdc: "5.002345",
+            expiresAt: "2026-12-15T12:30:00.000Z",
+            expiresAtUnix: 1797337800
+          });
+        }
+      };
+    }
+    if (String(url).endsWith("/api/pro/status")) {
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        async text() {
+          return JSON.stringify({
+            ok: true,
+            active: true,
+            plan: "30d",
+            chain: "arbitrum",
+            daysRemaining: 28,
+            usage: { proWebhookBins: 1 },
+            limits: { proWebhookBins: 10 }
+          });
+        }
+      };
+    }
+    return { ok: false, status: 404, statusText: "Not Found", async text() { return "{}"; } };
+  };
+
+  const quote = await createProCheckout({
+    chain: "arbitrum",
+    plan: "30d",
+    payerAddress: "0x4444444444444444444444444444444444444444",
+    fetchImpl: mockFetch
+  });
+  assert.equal(quote.chain, "arbitrum");
+  assert.equal(quote.exactAmountUsdc, "5.002345");
+  assert.equal(calls[0].body.chain, "arbitrum");
+
+  await assert.rejects(
+    () => createProCheckout({ chain: "arbitrum", plan: "30d", payerAddress: "bad-evm", fetchImpl: mockFetch }),
+    /EVM address/i
+  );
+
+  const st = await getProStatus({ apiKey: "mcpw_jwtkey12345678", fetchImpl: mockFetch });
+  assert.equal(st.active, true);
+  assert.equal(st.chain, "arbitrum");
+  assert.equal(st.daysRemaining, 28);
+  assert.equal(calls[1].url, "https://monitor.monis.dpdns.org/api/pro/status");
+  assert.equal(calls[1].headers.authorization, "Bearer mcpw_jwtkey12345678");
+
+  const html = renderWebviewHtml({});
+  assert.match(html, /<option value="arbitrum">Arbitrum USDC<\/option>/);
+  assert.match(html, /id="pro-active-badge"/);
+  assert.match(html, /id="link-sharp-perps"/);
+  assert.match(html, /id="link-copy-whales"/);
+  assert.match(html, /id="link-moni-swap"/);
+  assert.match(html, /id="link-agent-route"/);
+  assert.match(html, /id="link-hf"/);
+  assert.match(html, /sharp\.monis\.dpdns\.org\/perps/);
+  assert.match(html, /sharp\.monis\.dpdns\.org\/copy-whales/);
+  assert.match(html, /huggingface\.co\/Moni73/);
+  assert.equal(/\sstyle\s*=/i.test(html), false);
 });

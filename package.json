@@ -2,7 +2,7 @@
   "name": "jwt-webhook-hmac-devkit",
   "displayName": "JWT, Webhook & HMAC Signature DevKit — Decode, Verify & Test",
   "description": "Zero-dependency JWT, Webhook & HMAC signature workbench for VS Code, Cursor & Windsurf: local RFC 7519/7515 JWT decoder & HS256/384/512 verifier, GitHub/Stripe/Slack/Discord/Svix webhook signer & verifier, signed localhost webhook sender, Base64URL/Timestamp/UUID utilities, plus Live Catcher for free public HTTPS webhook URLs with 1-click localhost replay.",
-  "version": "1.1.0",
+  "version": "1.2.3",
   "publisher": "adityawirawan002",
   "license": "MIT",
   "author": {

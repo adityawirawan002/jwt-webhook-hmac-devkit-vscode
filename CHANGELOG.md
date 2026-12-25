@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.2.3] - 2026-12-25
+### Added
+- Synced sidebar companion footer and README with live **Sharp Perps** (`/perps`), **Copy Whales** (`/copy-whales`), **MoniSwap Top-50 Solana Rug-Shield** (`swap.monis.dpdns.org`), **AgentRoute 40 Bridge Corridors** (`route.monis.dpdns.org`), `@moni73/sharp-poly-cli@1.4.0`, `@moni73/defi-agent-tools@1.2.0`, and **Hugging Face Spaces & Dataset** (`https://huggingface.co/Moni73`).
+
+## [1.2.1] - 2026-12-15
+### Added
+- Added **Arbitrum One Native USDC** (`arbitrum`) as a 3rd payment rail alongside Base and Solana in the in-IDE 2-step Pro Checkout panel.
+- Added live **`GET /api/pro/status`** key health badge (`Pro Active: <plan> (<chain>) — <daysRemaining>d left`) inside the optional **Live Catcher** Pro section on hydrate, key save, refresh, and activation.
+- Free local tabs remain 100% untouched and unobstructed.
+
+## [1.2.0] - 2026-12-15
+### Added
+- **In-IDE Native 2-Step Pro USDC Checkout** inside the optional **Live Catcher** Pro section (`$2/7d`, `$5/30d`, or `$12/90d` Base/Solana USDC) — generate an exact 6-decimal bound quote, persist the pending session across VS Code restarts, verify your on-chain `txHash`, auto-save your `mcpw_...` key, and immediately refresh Pro permanent bins without leaving the IDE.
+- Hardened Webview CSP to strict per-render cryptographic `nonce` for both styles and scripts (`style-src 'nonce-...'`, `script-src 'nonce-...'`) with zero inline `style=` attributes.
+- Kept all 4 local free tabs (`JWT Decode & Verify`, `Webhook Signer`, `Send Test Webhook`, `Encode & Time`) 100% untouched and unobstructed.
+
 ## [1.1.0] - 2026-12-15
 ### Added
 - **5th Tab — `Live Catcher` (Free + Optional Pro)** powered by `https://monitor.monis.dpdns.org`:

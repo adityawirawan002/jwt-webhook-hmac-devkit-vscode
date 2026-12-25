@@ -53,6 +53,10 @@ Highlight any JWT or webhook payload in the editor and right-click to decode, si
 ## Companion Tools (Optional)
 - [MCP Watch Cloud](https://monitor.monis.dpdns.org) — Uptime & endpoint monitoring
 - [MoniTools](https://tools.monis.dpdns.org) — Browser-based developer utilities
+- [Sharp Perps](https://sharp.monis.dpdns.org/perps) & [Copy Whales](https://sharp.monis.dpdns.org/copy-whales) — Live 89-market perpetuals & Polymarket whale signals (`npx @moni73/sharp-poly-cli@1.4.0`)
+- [MoniSwap Top-50 Solana Rug-Shield](https://swap.monis.dpdns.org) — Non-custodial Solana rug scanner & Jupiter Ultra V2 routing
+- [AgentRoute 40 Bridge Corridors](https://route.monis.dpdns.org) — 59-chain swap & cross-chain bridge routing (`npx @moni73/defi-agent-tools@1.2.0`)
+- [Hugging Face Spaces & Dataset](https://huggingface.co/Moni73) — Live interactive Spaces and open DeFi datasets
 
 ## License
 
