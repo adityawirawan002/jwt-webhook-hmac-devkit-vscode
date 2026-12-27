@@ -5,6 +5,7 @@ const vscode = require("vscode");
 const {
   WATCH_CLOUD_PRO_URL,
   WEBHOOK_PROVIDERS,
+  sanitizeExternalUrl,
   validateExternalUrl,
   base64UrlEncode,
   base64UrlDecodeUtf8,
@@ -628,10 +629,10 @@ class JwtWebhookViewProvider {
 
     if (msg.type === "openExternal") {
       try {
-        const safe = validateExternalUrl(msg.url);
+        const safe = sanitizeExternalUrl(msg.url);
         await vscode.env.openExternal(vscode.Uri.parse(safe));
       } catch {
-        // ignore invalid external URLs
+        // ignore unsafe or non-https external URLs
       }
     }
   }

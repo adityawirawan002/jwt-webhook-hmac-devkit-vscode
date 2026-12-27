@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.4] - 2026-12-27
+### Security
+- Hardened external browser link handling to strict `https://`-only (`isSafeExternalUrl` / `sanitizeExternalUrl`) in both Webview and Extension Host (`vscode.env.openExternal`), strictly rejecting `http:`, `javascript:`, `data:`, `file:`, and malformed URLs while preserving `http://localhost` support for local webhook testing and replay.
+
+### Added
+- Exported pure deep-link helpers `buildWatchCheckoutUrl` and `buildConversionLinks` in `src/core.js`.
+- Wired verified HTTP-200 1-click sidebar links for Moni Watch Cloud (`https://monitor.monis.dpdns.org/`), Moni DevTools (`https://tools.monis.dpdns.org/`), Online Dev Utils (`https://tools.monis.dpdns.org/dev-utils`), and Moni Agent Ecosystem Hub (`https://monis.dpdns.org/`).
+
 ## [1.2.3] - 2026-12-25
 ### Added
 - Synced sidebar companion footer and README with live **Sharp Perps** (`/perps`), **Copy Whales** (`/copy-whales`), **MoniSwap Top-50 Solana Rug-Shield** (`swap.monis.dpdns.org`), **AgentRoute 40 Bridge Corridors** (`route.monis.dpdns.org`), `@moni73/sharp-poly-cli@1.4.0`, `@moni73/defi-agent-tools@1.2.0`, and **Hugging Face Spaces & Dataset** (`https://huggingface.co/Moni73`).

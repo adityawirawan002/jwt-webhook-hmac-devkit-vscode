@@ -804,19 +804,23 @@ function renderWebviewHtml(webview) {
   <footer class="footer">
     <span>Zero-dep local crypto</span>
     <div class="footer-links">
-      <button class="link-btn" id="link-mcp-watch">MCP Watch Cloud</button>
+      <button class="link-btn" id="link-mcp-watch" type="button">Moni Watch Cloud</button>
       <span>·</span>
-      <button class="link-btn" id="link-moni-tools">MoniTools</button>
+      <button class="link-btn" id="link-moni-tools" type="button">Moni DevTools</button>
       <span>·</span>
-      <button class="link-btn" id="link-sharp-perps">Sharp Perps</button>
+      <button class="link-btn" id="link-moni-dev-utils" type="button">Dev Utils</button>
       <span>·</span>
-      <button class="link-btn" id="link-copy-whales">Copy Whales</button>
+      <button class="link-btn" id="link-moni-hub" type="button">Ecosystem Hub</button>
       <span>·</span>
-      <button class="link-btn" id="link-moni-swap">Rug-Shield</button>
+      <button class="link-btn" id="link-sharp-perps" type="button">Sharp Perps</button>
       <span>·</span>
-      <button class="link-btn" id="link-agent-route">AgentRoute</button>
+      <button class="link-btn" id="link-copy-whales" type="button">Copy Whales</button>
       <span>·</span>
-      <button class="link-btn" id="link-hf">HF Spaces</button>
+      <button class="link-btn" id="link-moni-swap" type="button">Rug-Shield</button>
+      <span>·</span>
+      <button class="link-btn" id="link-agent-route" type="button">AgentRoute</button>
+      <span>·</span>
+      <button class="link-btn" id="link-hf" type="button">HF Spaces</button>
     </div>
   </footer>
 
@@ -848,6 +852,24 @@ function renderWebviewHtml(webview) {
 
       function renderAlert(container, level, message) {
         container.replaceChildren(el("div", "alert alert-" + level, message));
+      }
+
+      function isSafeExternalUrl(raw) {
+        if (typeof raw !== "string") return false;
+        const trimmed = raw.trim();
+        if (!trimmed) return false;
+        try {
+          const parsed = new URL(trimmed);
+          return parsed.protocol === "https:" && Boolean(parsed.hostname);
+        } catch {
+          return false;
+        }
+      }
+
+      function openSafeExternal(rawUrl) {
+        if (!isSafeExternalUrl(rawUrl)) return;
+        const parsed = new URL(rawUrl.trim());
+        vscode.postMessage({ type: "openExternal", url: parsed.toString() });
       }
 
       function activateTab(tabName) {
@@ -1043,25 +1065,31 @@ function renderWebviewHtml(webview) {
 
       // Subtle optional footer links
       $("link-mcp-watch").addEventListener("click", () => {
-        vscode.postMessage({ type: "openExternal", url: LINKS.mcpWatchCloud });
+        openSafeExternal(LINKS.mcpWatchCloud);
       });
       $("link-moni-tools").addEventListener("click", () => {
-        vscode.postMessage({ type: "openExternal", url: LINKS.moniTools });
+        openSafeExternal(LINKS.moniTools);
+      });
+      $("link-moni-dev-utils").addEventListener("click", () => {
+        openSafeExternal(LINKS.moniDevUtils);
+      });
+      $("link-moni-hub").addEventListener("click", () => {
+        openSafeExternal(LINKS.homepage);
       });
       $("link-sharp-perps").addEventListener("click", () => {
-        vscode.postMessage({ type: "openExternal", url: LINKS.sharpPerps });
+        openSafeExternal(LINKS.sharpPerps);
       });
       $("link-copy-whales").addEventListener("click", () => {
-        vscode.postMessage({ type: "openExternal", url: LINKS.sharpCopyWhales });
+        openSafeExternal(LINKS.sharpCopyWhales);
       });
       $("link-moni-swap").addEventListener("click", () => {
-        vscode.postMessage({ type: "openExternal", url: LINKS.moniSwap });
+        openSafeExternal(LINKS.moniSwap);
       });
       $("link-agent-route").addEventListener("click", () => {
-        vscode.postMessage({ type: "openExternal", url: LINKS.agentRoute });
+        openSafeExternal(LINKS.agentRoute);
       });
       $("link-hf").addEventListener("click", () => {
-        vscode.postMessage({ type: "openExternal", url: LINKS.huggingface });
+        openSafeExternal(LINKS.huggingface);
       });
 
       // Live Catcher state & controls (Tab 5)
@@ -1462,7 +1490,7 @@ function renderWebviewHtml(webview) {
       });
 
       $("btn-catcher-open-pro").addEventListener("click", () => {
-        vscode.postMessage({ type: "openExternal", url: WATCH_CLOUD_PRO_URL });
+        openSafeExternal(WATCH_CLOUD_PRO_URL);
       });
 
       $("btn-pro-quote").addEventListener("click", () => {
@@ -1502,7 +1530,7 @@ function renderWebviewHtml(webview) {
           payPlan: String(c.plan || "30d"),
           payIntent: String(c.intentId || "ide_handoff")
         });
-        vscode.postMessage({ type: "openExternal", url: "https://monitor.monis.dpdns.org/?" + qs.toString() });
+        openSafeExternal("https://monitor.monis.dpdns.org/?" + qs.toString());
       });
 
       $("btn-pro-copy-receiver").addEventListener("click", () => {

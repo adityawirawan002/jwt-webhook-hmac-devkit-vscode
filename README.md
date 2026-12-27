@@ -46,16 +46,17 @@ Highlight any JWT or webhook payload in the editor and right-click to decode, si
 
 ## Security & Privacy
 - **Zero runtime npm dependencies** — built purely on Node.js standard library (`node:crypto`).
-- **Strict `nonce` Content Security Policy** and safe DOM construction (no unsafe `innerHTML`) in the sidebar webview.
+- **Strict `nonce` Content Security Policy & `https://`-only URL Allowlist** — safe DOM construction (no unsafe `innerHTML`, no inline event handlers) and strict `https://`-only external URL validation in both Webview and Extension Host.
 - **Constant-time signature verification** via `crypto.timingSafeEqual`.
 - **No telemetry, no tracking, no modals or nags.**
 
 ## Companion Tools (Optional)
-- [MCP Watch Cloud](https://monitor.monis.dpdns.org) — Uptime & endpoint monitoring
-- [MoniTools](https://tools.monis.dpdns.org) — Browser-based developer utilities
+- [Moni Watch Cloud](https://monitor.monis.dpdns.org/) — Cloud webhook catcher, uptime & MCP endpoint monitoring ([Live Status Demo](https://monitor.monis.dpdns.org/status/moni-demo))
+- [Moni DevTools Workbench](https://tools.monis.dpdns.org/) & [Online Dev Utils](https://tools.monis.dpdns.org/dev-utils) — Browser-based JWT, HMAC & developer utilities
+- [Moni Agent Ecosystem Hub](https://monis.dpdns.org/) — Non-custodial developer & DeFi tool directory
 - [Sharp Perps](https://sharp.monis.dpdns.org/perps) & [Copy Whales](https://sharp.monis.dpdns.org/copy-whales) — Live 89-market perpetuals & Polymarket whale signals (`npx @moni73/sharp-poly-cli@1.4.0`)
 - [MoniSwap Top-50 Solana Rug-Shield](https://swap.monis.dpdns.org) — Non-custodial Solana rug scanner & Jupiter Ultra V2 routing
-- [AgentRoute 40 Bridge Corridors](https://route.monis.dpdns.org) — 59-chain swap & cross-chain bridge routing (`npx @moni73/defi-agent-tools@1.2.0`)
+- [AgentRoute 40 Bridge Corridors](https://route.monis.dpdns.org) — 59-chain swap & cross-chain bridge routing (`npx @moni73/defi-agent-tools@1.3.1`)
 - [Hugging Face Spaces & Dataset](https://huggingface.co/Moni73) — Live interactive Spaces and open DeFi datasets
 
 ## License

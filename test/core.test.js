@@ -547,7 +547,7 @@ test("package.json declares zero runtime dependencies and exact publisher/comman
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
   assert.equal(pkg.name, "jwt-webhook-hmac-devkit");
   assert.equal(pkg.publisher, "adityawirawan002");
-  assert.equal(pkg.version, "1.2.3");
+  assert.equal(pkg.version, "1.2.4");
   assert.equal(pkg.license, "MIT");
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -1000,4 +1000,69 @@ test("createProCheckout supports arbitrum and getProStatus calls GET /api/pro/st
   assert.match(html, /sharp\.monis\.dpdns\.org\/copy-whales/);
   assert.match(html, /huggingface\.co\/Moni73/);
   assert.equal(/\sstyle\s*=/i.test(html), false);
+});
+
+test("Strict https://-only external URL validation & JWT/Webhook conversion deep-link builders", () => {
+  const {
+    isSafeExternalUrl,
+    sanitizeExternalUrl,
+    buildWatchCheckoutUrl,
+    buildConversionLinks
+  } = require("../src/core");
+
+  assert.equal(isSafeExternalUrl("https://monitor.monis.dpdns.org/"), true);
+  assert.equal(sanitizeExternalUrl("https://tools.monis.dpdns.org/dev-utils"), "https://tools.monis.dpdns.org/dev-utils");
+  assert.equal(sanitizeExternalUrl("https://monis.dpdns.org/"), "https://monis.dpdns.org/");
+
+  const badUrls = [
+    "javascript:alert(1)",
+    "JAVASCRIPT:void(0)",
+    "http://monitor.monis.dpdns.org/",
+    "http://localhost:3000/webhook",
+    "data:text/html,<script>alert(1)</script>",
+    "file:///etc/passwd",
+    "ftp://example.com/file",
+    "not-a-url",
+    "",
+    "   ",
+    null,
+    undefined,
+    "https://monitor.monis.dpdns.org/\r\nX-Injected: 1"
+  ];
+  for (const bad of badUrls) {
+    assert.equal(isSafeExternalUrl(bad), false, `Expected reject for ${String(bad)}`);
+    assert.throws(() => sanitizeExternalUrl(bad), /Only valid https:\/\/ URLs are permitted/i);
+  }
+
+  const checkoutUrl = buildWatchCheckoutUrl({
+    chain: "arbitrum",
+    plan: "30d",
+    microAmount: "5001234",
+    receiver: "0x1111111111111111111111111111111111111111",
+    amountUsdc: "5.001234",
+    intentId: "pi_jwt_1"
+  });
+  assert.equal(isSafeExternalUrl(checkoutUrl), true);
+  assert.match(checkoutUrl, /^https:\/\/monitor\.monis\.dpdns\.org\/\?/);
+  assert.match(checkoutUrl, /payChain=arbitrum/);
+  assert.match(checkoutUrl, /payPlan=30d/);
+
+  const links = buildConversionLinks();
+  assert.ok(links.length >= 5);
+  for (const item of links) {
+    assert.equal(isSafeExternalUrl(item.url), true, `Unsafe conversion link: ${item.url}`);
+  }
+  assert.ok(links.some((l) => l.url === "https://monitor.monis.dpdns.org/"));
+  assert.ok(links.some((l) => l.url === "https://tools.monis.dpdns.org/"));
+  assert.ok(links.some((l) => l.url === "https://tools.monis.dpdns.org/dev-utils"));
+  assert.ok(links.some((l) => l.url === "https://monis.dpdns.org/"));
+
+  const html = renderWebviewHtml({ cspSource: "vscode-webview://unit-test" });
+  assert.match(html, /id="link-moni-dev-utils"/);
+  assert.match(html, /id="link-moni-hub"/);
+  assert.ok(html.includes("https://tools.monis.dpdns.org/dev-utils"));
+  assert.ok(html.includes("https://monis.dpdns.org/"));
+  assert.ok(html.includes("function isSafeExternalUrl("));
+  assert.ok(html.includes("function openSafeExternal("));
+  assert.equal(/\.innerHTML\s*=|onclick\s*=|\sstyle\s*=/i.test(html), false);
 });
